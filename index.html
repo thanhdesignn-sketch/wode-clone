@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#ded6cc" />
+    <meta name="description" content="WO'DE - A bold creative team specializing in Design, Motion, and Brand Marketing. We make ideas matter." />
+    <title>WO'DE | Creative Team</title>
+    <link rel="icon" type="image/png" href="/icon.png" />
+    <link rel="apple-touch-icon" href="/icon.png" />
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/montserrat-alternates-700.woff2" crossorigin />
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/early-bird.woff2" crossorigin />
+    <link rel="preload" as="image" href="/images/bg.webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="/images/W.webp" />
+    <link rel="preload" as="image" href="/images/O.webp" />
+  </head>
+  <body class="is-loading">
+    <!-- Background: sunlit studio wall + grid (fixed) -->
+    <div class="bg-layer" aria-hidden="true">
+      <img class="bg-img" src="/images/bg.webp" alt="" width="1919" height="1080" fetchpriority="high" decoding="async" />
+      <div class="bg-glow"></div>
+      <div class="bg-floor"></div>
+    </div>
+
+    <!-- 3D Rubik (fixed, above content, below front layers) -->
+    <div class="rubik-layer" aria-hidden="true"><canvas id="rubik-canvas"></canvas></div>
+
+    <!-- Why outline overlay: synced over the Rubik so letter outlines cross the cube (desktop) -->
+    <div class="why-lines-front" aria-hidden="true"><img src="/images/why-line.webp" alt="" width="2661" height="897" decoding="async" loading="lazy" /></div>
+
+    <header class="site-header" aria-label="Main site navigation">
+      <a href="#home" class="brand" data-goto="home" aria-label="WO'DE Creative Team - Back to top">
+        <img class="brand-logo" src="/images/logo.webp" alt="WO'DE" width="400" height="84" />
+        <span class="brand-divider"></span>
+        <span class="brand-desc">Creative<br />team</span>
+      </a>
+      <nav class="nav-pill glass-edge" aria-label="Sections">
+        <span class="nav-active" aria-hidden="true"></span>
+        <a href="#about" class="nav-link" data-goto="about">About us</a>
+        <a href="#work" class="nav-link" data-goto="work">Work</a>
+        <a href="#why" class="nav-link" data-goto="why">Why</a>
+        <a href="#contact" class="nav-link" data-goto="contact">Contact</a>
+      </nav>
+      <button type="button" class="menu-btn glass-edge" aria-label="Open menu" aria-expanded="false" aria-controls="mobile-menu">
+        <span></span><span></span>
+      </button>
+    </header>
+
+    <!-- Mobile menu -->
+    <div class="mobile-menu" id="mobile-menu" aria-hidden="true">
+      <nav class="mobile-menu-nav" aria-label="Sections">
+        <a href="#home" data-goto="home"><small>00</small>Home</a>
+        <a href="#about" data-goto="about"><small>01</small>About us</a>
+        <a href="#work" data-goto="work"><small>02</small>Work</a>
+        <a href="#why" data-goto="why"><small>03</small>Why</a>
+        <a href="#contact" data-goto="contact"><small>04</small>Contact</a>
+      </nav>
+      <div class="mobile-menu-foot">
+        <p class="mobile-menu-tags">Marketing / Design / Content / Motion / Editing / Website</p>
+        <div class="social-row">
+          <a href="https://facebook.com" target="_blank" rel="noreferrer" class="social-btn" aria-label="Facebook"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M9 8H6v4h3v12h5V12h3.642L18 8h-4V6.333C14 5.374 14.5 5 15.667 5H18V0h-3.808C10.596 0 9 1.583 9 4.615V8z"/></svg></a>
+          <a href="https://instagram.com" target="_blank" rel="noreferrer" class="social-btn" aria-label="Instagram"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="5" ry="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/></svg></a>
+          <a href="https://zalo.me/0971714532" target="_blank" rel="noopener noreferrer" class="social-btn" aria-label="Zalo"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12.49 10.2722v-.4496h1.3467v6.3218h-.7704a.576.576 0 01-.5763-.5729l-.0006.0005a3.273 3.273 0 01-1.9372.6321c-1.8138 0-3.2844-1.4697-3.2844-3.2823 0-1.8125 1.4706-3.2822 3.2844-3.2822a3.273 3.273 0 011.9372.6321l.0006.0005zM6.9188 7.7896v.205c0 .3823-.051.6944-.2995 1.0605l-.03.0343c-.0542.0615-.1815.206-.2421.2843L2.024 14.8h4.8948v.7682a.5764.5764 0 01-.5767.5761H0v-.3622c0-.4436.1102-.6414.2495-.8476L4.8582 9.23H.1922V7.7896h6.7266zm8.5513 8.3548a.4805.4805 0 01-.4803-.4798v-7.875h1.4416v8.3548H15.47zM20.6934 9.6C22.52 9.6 24 11.0807 24 12.9044c0 1.8252-1.4801 3.306-3.3066 3.306-1.8264 0-3.3066-1.4808-3.3066-3.306 0-1.8237 1.4802-3.3044 3.3066-3.3044zm-10.1412 5.253c1.0675 0 1.9324-.8645 1.9324-1.9312 0-1.065-.865-1.9295-1.9324-1.9295s-1.9324.8644-1.9324 1.9295c0 1.0667.865 1.9312 1.9324 1.9312zm10.1412-.0033c1.0737 0 1.945-.8707 1.945-1.9453 0-1.073-.8713-1.9436-1.945-1.9436-1.0753 0-1.945.8706-1.945 1.9436 0 1.0746.8697 1.9453 1.945 1.9453z"/></svg></a>
+        </div>
+      </div>
+    </div>
+
+    <main class="track" id="track">
+      <!-- 00 HOME -->
+      <section id="home" class="panel home" data-index="0" aria-label="WO'DE">
+        <h1 class="sr-only">WO'DE — Creative team. We do everything. We make ideas matter.</h1>
+        <div class="home-letters" aria-hidden="true">
+          <div class="letter letter-w"><img src="/images/W.webp" alt="" width="600" height="409" decoding="async" /></div>
+          <div class="letter letter-o"><img src="/images/O.webp" alt="" width="600" height="535" decoding="async" /></div>
+          <div class="letter letter-d"><img src="/images/D.webp" alt="" width="562" height="600" decoding="async" /></div>
+          <div class="letter letter-e"><img src="/images/E.webp" alt="" width="399" height="600" decoding="async" /></div>
+        </div>
+        <div class="home-type" aria-hidden="true">
+          <span class="script script-energetic">Energetic</span>
+          <span class="script script-young">Young</span>
+          <span class="script script-professional">Professional</span>
+          <p class="slogan slogan-top"><span>WE</span> <span>DO</span> <span>EVERYTHING</span></p>
+          <p class="slogan slogan-bottom"><span>WE</span> <span>MAKE</span> <span>IDEAS</span> <span>MATTER</span></p>
+        </div>
+        <button type="button" class="rubik-anchor anchor-home" data-section="home" aria-label="Spin the cube"></button>
+        <button type="button" class="hero-scroll glass-edge" data-goto="about" aria-label="Scroll to About us">
+          <span>Scroll</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="8 12 12 16 16 12"/><line x1="12" y1="8" x2="12" y2="16"/></svg>
+        </button>
+      </section>
+
+      <!-- 01 ABOUT -->
+      <section id="about" class="panel about" data-index="1" aria-labelledby="about-tag">
+        <div class="about-grid">
+          <button type="button" class="rubik-anchor anchor-about" data-section="about" aria-label="Spin the cube"></button>
+          <div class="about-copy">
+            <h2 class="about-tag" id="about-tag" data-reveal>About us</h2>
+            <div class="about-statement">
+              <img class="about-logo" src="/images/logo-we.webp" alt="WE" width="500" height="231" loading="lazy" decoding="async" data-reveal="x" />
+              <p class="about-heading" data-reveal="x">are not just a team.<br class="br-wide" /> are a mix of different minds.</p>
+            </div>
+            <div class="about-statement">
+              <img class="about-logo" src="/images/logo-do.webp" alt="DO" width="500" height="231" loading="lazy" decoding="async" data-reveal="x" />
+              <p class="about-heading" data-reveal="x">more with ideas.<br class="br-wide" /> more for brands.</p>
+            </div>
+            <p class="about-desc" data-reveal="x">Wo'De brings together creative people, from different disciplines from marketing and design to content, video and editing, working together to turn ideas into meaningful brand experiences.</p>
+            <a href="#capability-profile" class="pill-btn about-cta glass-edge" data-reveal="x">
+              <span>Capability profile</span>
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><polyline points="9 15 12 18 15 15"/></svg>
+            </a>
+          </div>
+        </div>
+      </section>
+
+      <!-- 02 WORK -->
+      <section id="work" class="panel work" data-index="2" aria-labelledby="work-title">
+        <h2 class="sr-only" id="work-title">Work</h2>
+        <div class="work-head">
+          <nav class="work-tabs" aria-label="Work categories" role="tablist"></nav>
+          <div class="work-catnav" aria-label="Category selector">
+            <button type="button" class="catnav-btn" data-dir="-1" aria-label="Previous category">
+              <svg width="22" height="22" viewBox="0 0 38 38" fill="none" aria-hidden="true"><circle cx="29.5" cy="19" r="4.5" stroke="currentColor" stroke-width="2.4"/><line x1="5" y1="19" x2="25" y2="19" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><polyline points="10.5,13.5 4.5,19 10.5,24.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <span class="catnav-title" aria-live="polite">Editing</span>
+            <button type="button" class="catnav-btn" data-dir="1" aria-label="Next category">
+              <svg width="22" height="22" viewBox="0 0 38 38" fill="none" aria-hidden="true"><circle cx="8.5" cy="19" r="4.5" stroke="currentColor" stroke-width="2.4"/><line x1="13" y1="19" x2="33" y2="19" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><polyline points="27.5,13.5 33.5,19 27.5,24.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </div>
+        </div>
+        <button type="button" class="rubik-anchor anchor-work" data-section="work" aria-label="Spin the cube"></button>
+        <div class="work-stage" aria-live="polite"></div>
+        <div class="work-foot">
+          <a class="pill-btn view-all glass-edge" href="https://wode-website.vercel.app/view-all-projects" target="_blank" rel="noopener">
+            <span>View all</span>
+            <svg width="20" height="20" viewBox="0 0 38 38" fill="none" aria-hidden="true"><circle cx="8.5" cy="19" r="4.5" stroke="currentColor" stroke-width="2.4"/><line x1="13" y1="19" x2="33" y2="19" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><polyline points="27.5,13.5 33.5,19 27.5,24.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </a>
+        </div>
+      </section>
+
+      <!-- 03 WHY -->
+      <section id="why" class="panel why" data-index="3" aria-labelledby="why-title">
+        <h2 class="sr-only">Why WO'DE: Flexible, Purposeful, Versatile, Collaborative</h2>
+        <p class="why-title" id="why-title" aria-hidden="true">WHY WO’DE ?</p>
+        <!-- Desktop: one block of words, cube in the middle -->
+        <div class="why-frame" aria-hidden="true">
+          <img class="why-fill" src="/images/why-fill.webp" alt="" width="1774" height="598" loading="lazy" decoding="async" />
+          <button type="button" class="rubik-anchor anchor-why" data-section="why" aria-label="Spin the cube" tabindex="-1"></button>
+        </div>
+        <!-- Mobile: words split top / bottom around the cube -->
+        <div class="why-stack" aria-hidden="true">
+          <img class="why-top" src="/images/why-top.webp" alt="" width="608" height="198" loading="lazy" decoding="async" />
+          <button type="button" class="rubik-anchor anchor-why-m" data-section="why" aria-label="Spin the cube" tabindex="-1"></button>
+          <img class="why-bottom" src="/images/why-bottom.webp" alt="" width="608" height="167" loading="lazy" decoding="async" />
+        </div>
+      </section>
+
+      <!-- 04 CONTACT -->
+      <section id="contact" class="panel contact" data-index="4" aria-labelledby="contact-title">
+        <h2 class="sr-only" id="contact-title">Contact</h2>
+        <div class="contact-grid">
+          <button type="button" class="rubik-anchor anchor-contact" data-section="contact" aria-label="Spin the cube"></button>
+          <div class="contact-col">
+            <div class="contact-tabs" role="tablist" aria-label="Contact views">
+              <button type="button" role="tab" class="contact-tab is-active" aria-selected="true" aria-controls="panel-work" id="tab-work" data-tab="work">LET'S WORK</button>
+              <span class="contact-sep" aria-hidden="true">/</span>
+              <button type="button" role="tab" class="contact-tab" aria-selected="false" aria-controls="panel-connect" id="tab-connect" data-tab="connect">CONNECT</button>
+            </div>
+            <div class="contact-panels">
+              <form class="contact-form contact-panel is-active" id="panel-work" role="tabpanel" aria-labelledby="tab-work" novalidate>
+                <label class="sr-only" for="f-email">Email</label>
+                <input class="field" id="f-email" name="email" type="email" inputmode="email" autocomplete="email" placeholder="Email:" required />
+                <label class="sr-only" for="f-phone">Phone</label>
+                <input class="field" id="f-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="Phone:" />
+                <label class="sr-only" for="f-request">Request</label>
+                <textarea class="field field-area" id="f-request" name="request" rows="3" placeholder="Request"></textarea>
+                <fieldset class="checks">
+                  <legend class="sr-only">Services</legend>
+                  <label class="check"><input type="checkbox" name="services" value="Marketing" /><span class="box"></span><span>Marketing</span></label>
+                  <label class="check"><input type="checkbox" name="services" value="Design" /><span class="box"></span><span>Design</span></label>
+                  <label class="check"><input type="checkbox" name="services" value="Content" /><span class="box"></span><span>Content</span></label>
+                  <label class="check"><input type="checkbox" name="services" value="Motion" /><span class="box"></span><span>Motion</span></label>
+                  <label class="check"><input type="checkbox" name="services" value="Editing" /><span class="box"></span><span>Editing</span></label>
+                  <label class="check"><input type="checkbox" name="services" value="Website" /><span class="box"></span><span>Website</span></label>
+                </fieldset>
+                <p class="form-msg" role="status" aria-live="polite"></p>
+                <div class="form-actions">
+                  <button type="submit" class="action-btn" data-kind="consult">
+                    <span class="action-label">Free Consultation</span>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+                  </button>
+                  <button type="submit" class="action-btn" data-kind="quote">
+                    <span class="action-label">Get a Quote</span>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/></svg>
+                  </button>
+                </div>
+              </form>
+              <div class="connect contact-panel" id="panel-connect" role="tabpanel" aria-labelledby="tab-connect" hidden>
+                <div class="connect-col">
+                  <h3 class="connect-title">SERVICES</h3>
+                  <ul class="connect-list">
+                    <li>Brand Marketing</li><li>UI/UX Design</li><li>Creative Content</li><li>Motion Graphics</li><li>Video &amp; Editing</li><li>Website Development</li>
+                  </ul>
+                </div>
+                <div class="connect-col">
+                  <h3 class="connect-title">CONNECT</h3>
+                  <div class="connect-info"><span>Email:</span><a href="mailto:hello@wode.creative">hello@wode.creative</a></div>
+                  <div class="connect-info"><span>Phone:</span><a href="tel:+84901234567">+84 90 123 4567</a></div>
+                  <div class="connect-info"><span>Studio:</span><p>Hanoi / Ho Chi Minh City, Vietnam</p></div>
+                  <div class="social-row">
+                    <a href="https://facebook.com" target="_blank" rel="noreferrer" class="social-btn" aria-label="Facebook"><svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M9 8H6v4h3v12h5V12h3.642L18 8h-4V6.333C14 5.374 14.5 5 15.667 5H18V0h-3.808C10.596 0 9 1.583 9 4.615V8z"/></svg></a>
+                    <a href="https://instagram.com" target="_blank" rel="noreferrer" class="social-btn" aria-label="Instagram"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="5" ry="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/></svg></a>
+                    <a href="https://zalo.me/0971714532" target="_blank" rel="noopener noreferrer" class="social-btn" aria-label="Zalo"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12.49 10.2722v-.4496h1.3467v6.3218h-.7704a.576.576 0 01-.5763-.5729l-.0006.0005a3.273 3.273 0 01-1.9372.6321c-1.8138 0-3.2844-1.4697-3.2844-3.2823 0-1.8125 1.4706-3.2822 3.2844-3.2822a3.273 3.273 0 011.9372.6321l.0006.0005zM6.9188 7.7896v.205c0 .3823-.051.6944-.2995 1.0605l-.03.0343c-.0542.0615-.1815.206-.2421.2843L2.024 14.8h4.8948v.7682a.5764.5764 0 01-.5767.5761H0v-.3622c0-.4436.1102-.6414.2495-.8476L4.8582 9.23H.1922V7.7896h6.7266zm8.5513 8.3548a.4805.4805 0 01-.4803-.4798v-7.875h1.4416v8.3548H15.47zM20.6934 9.6C22.52 9.6 24 11.0807 24 12.9044c0 1.8252-1.4801 3.306-3.3066 3.306-1.8264 0-3.3066-1.4808-3.3066-3.306 0-1.8237 1.4802-3.3044 3.3066-3.3044zm-10.1412 5.253c1.0675 0 1.9324-.8645 1.9324-1.9312 0-1.065-.865-1.9295-1.9324-1.9295s-1.9324.8644-1.9324 1.9295c0 1.0667.865 1.9312 1.9324 1.9312zm10.1412-.0033c1.0737 0 1.945-.8707 1.945-1.9453 0-1.073-.8713-1.9436-1.945-1.9436-1.0753 0-1.945.8706-1.945 1.9436 0 1.0746.8697 1.9453 1.945 1.9453z"/></svg></a>
+                    <a href="https://behance.net" target="_blank" rel="noreferrer" class="social-btn social-pill">Behance</a>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <p class="mobile-foot">© WO'DE Creative team · Marketing / Design / Content / Motion / Editing / Website</p>
+      </section>
+    </main>
+
+    <!-- Desktop bottom bar -->
+    <aside class="bottom-bar" aria-label="Footer quick controls">
+      <p class="bottom-tags"><span>Marketing</span><i>/</i><span>Design</span><i>/</i><span>Content</span><i>/</i><span>Motion</span><i>/</i><span>Editing</span><i>/</i><span>Website</span></p>
+      <div class="bottom-actions">
+        <button type="button" class="pill-btn scroll-next glass-edge" aria-label="Scroll to next section">
+          <span>Scroll</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="8 12 12 16 16 12"/><line x1="12" y1="8" x2="12" y2="16"/></svg>
+        </button>
+        <div class="social-row">
+          <a href="https://facebook.com" target="_blank" rel="noreferrer" class="social-btn" aria-label="Facebook"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M9 8H6v4h3v12h5V12h3.642L18 8h-4V6.333C14 5.374 14.5 5 15.667 5H18V0h-3.808C10.596 0 9 1.583 9 4.615V8z"/></svg></a>
+          <a href="https://instagram.com" target="_blank" rel="noreferrer" class="social-btn" aria-label="Instagram"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="5" ry="5"/><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/><line x1="17.5" y1="6.5" x2="17.51" y2="6.5"/></svg></a>
+          <a href="https://zalo.me/0971714532" target="_blank" rel="noopener noreferrer" class="social-btn" aria-label="Zalo"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M12.49 10.2722v-.4496h1.3467v6.3218h-.7704a.576.576 0 01-.5763-.5729l-.0006.0005a3.273 3.273 0 01-1.9372.6321c-1.8138 0-3.2844-1.4697-3.2844-3.2823 0-1.8125 1.4706-3.2822 3.2844-3.2822a3.273 3.273 0 011.9372.6321l.0006.0005zM6.9188 7.7896v.205c0 .3823-.051.6944-.2995 1.0605l-.03.0343c-.0542.0615-.1815.206-.2421.2843L2.024 14.8h4.8948v.7682a.5764.5764 0 01-.5767.5761H0v-.3622c0-.4436.1102-.6414.2495-.8476L4.8582 9.23H.1922V7.7896h6.7266zm8.5513 8.3548a.4805.4805 0 01-.4803-.4798v-7.875h1.4416v8.3548H15.47zM20.6934 9.6C22.52 9.6 24 11.0807 24 12.9044c0 1.8252-1.4801 3.306-3.3066 3.306-1.8264 0-3.3066-1.4808-3.3066-3.306 0-1.8237 1.4802-3.3044 3.3066-3.3044zm-10.1412 5.253c1.0675 0 1.9324-.8645 1.9324-1.9312 0-1.065-.865-1.9295-1.9324-1.9295s-1.9324.8644-1.9324 1.9295c0 1.0667.865 1.9312 1.9324 1.9312zm10.1412-.0033c1.0737 0 1.945-.8707 1.945-1.9453 0-1.073-.8713-1.9436-1.945-1.9436-1.0753 0-1.945.8706-1.945 1.9436 0 1.0746.8697 1.9453 1.945 1.9453z"/></svg></a>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Mobile: the docked cube doubles as a "next section" button -->
+    <button type="button" class="dock-btn" aria-label="Scroll to next section" tabindex="-1"></button>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

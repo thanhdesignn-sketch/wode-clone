@@ -1,0 +1,52 @@
+{
+ "categories": [
+  {
+   "id": "cat_SukekjBzvaN1",
+   "name": "Editing",
+   "slug": "editing",
+   "sortOrder": 1
+  },
+  {
+   "id": "cat_RuTWf7KrG9HJ",
+   "name": "Content",
+   "slug": "content",
+   "sortOrder": 2
+  },
+  {
+   "id": "cat_nhP3jr3KjU_0",
+   "name": "Design",
+   "slug": "design",
+   "sortOrder": 3
+  },
+  {
+   "id": "cat_7MONYtFgdEXU",
+   "name": "Motion",
+   "slug": "motion",
+   "sortOrder": 4
+  },
+  {
+   "id": "cat_hkj5CKiWcKRg",
+   "name": "Marketing",
+   "slug": "marketing",
+   "sortOrder": 5
+  },
+  {
+   "id": "cat_kzeZ-7xKuog5",
+   "name": "Website",
+   "slug": "website",
+   "sortOrder": 6
+  }
+ ],
+ "projects": [
+  {
+   "id": "proj_tgpIOeCSVwtLTvxs",
+   "slug": "live-concert-ha-anh-tuan-the-rose",
+   "title": "LIVE CONCERT HÀ ANH TUẤN “THE ROSE”",
+   "categoryId": "cat_hkj5CKiWcKRg",
+   "client": "",
+   "excerpt": "",
+   "year": 2026,
+   "sortOrder": 0
+  }
+ ]
+}
