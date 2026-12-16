@@ -1,9 +1,11 @@
 // Where should the Rubik be right now?
 // Desktop: scrubbed by the horizontal progress P (0..4) between the anchor of
 //          section i and i+1 — the cube glides while the panels slide.
-// Mobile:  each section owns a slot (.rubik-anchor). The cube rides the slot
-//          that is on screen, flies to the next one as it scrolls in, and docks
-//          small in the bottom-right corner when no slot is visible.
+// Mobile:  each section owns a slot (.rubik-anchor). The cube is glued to its
+//          slot (moves 1:1 with the finger, no easing lag). Once its slot has
+//          climbed high, the cube eases off and drifts down to meet the next
+//          slot — a pure function of the scroll position, so it never lurches
+//          and never leaves the screen.
 
 export const IDS = ['home', 'about', 'work', 'why', 'contact'];
 
@@ -32,7 +34,6 @@ export function createFlight() {
   let anchors = IDS.map(visibleAnchor);
   let sections = IDS.map((id) => document.getElementById(id));
   let local = []; // desktop: anchor centres relative to their own panel
-  const dockEl = document.querySelector('.dock-btn');
 
   function refresh() {
     anchors = IDS.map(visibleAnchor);
@@ -54,7 +55,7 @@ export function createFlight() {
     out.mode = f < 0.5 ? a.mode : b.mode;
   }
 
-  const out = { x: 0, y: 0, size: 0, rx: 0, ry: 0, rz: 0, shadow: 0, mode: 'alternating', P: 0, active: 0, docked: false };
+  const out = { x: 0, y: 0, size: 0, rx: 0, ry: 0, rz: 0, shadow: 0, mode: 'alternating', P: 0, active: 0, docked: false, exact: false };
 
   function desktop(P) {
     const n = IDS.length;
@@ -68,45 +69,52 @@ export function createFlight() {
     out.y = lerp(A.y, B.y, t) + Math.sin(Math.PI * f) * ARC[i] * window.innerHeight;
     out.size = lerp(A.size, B.size, t);
     blendCfg(i, f, out);
-    out.P = P; out.active = Math.round(P); out.docked = false;
+    out.P = P; out.active = Math.round(P); out.docked = false; out.exact = false;
     return out;
   }
 
-  const live = IDS.map(() => ({ x: 0, y: 0, size: 0, vis: 0 }));
-  function mobile() {
-    const vh = window.innerHeight, vw = window.innerWidth;
-    const top = 56; // under the header the cube would collide with the logo/menu
-    const dockSize = 62;
-    const db = dockEl ? dockEl.getBoundingClientRect() : { left: vw - 90, top: vh - 90, width: 76, height: 76 };
-    const dock = { x: db.left + db.width / 2, y: db.top + db.height / 2, size: dockSize };
-    // On the last panel the form owns the bottom of the screen: no dock there,
-    // the cube shrinks away instead of covering the buttons.
-    const lastY = anchors[IDS.length - 1].getBoundingClientRect().top;
+  const live = IDS.map(() => ({ x: 0, y: 0, size: 0 }));
+  // Stable viewport height: iOS/Android toolbars change innerHeight while
+  // scrolling; thresholds use the largest height seen at this width.
+  let vhW = 0, vhStable = 0;
+  // a glide starts when the cube's slot has climbed to LEAVE·vh and lands
+  // when the next slot reaches LAND·vh
+  const LEAVE = 0.26, LAND = 0.5;
 
-    let P = 0;
+  function mobile() {
+    const vw = window.innerWidth;
+    if (vw !== vhW) { vhW = vw; vhStable = 0; }
+    vhStable = Math.max(vhStable, window.innerHeight);
+    const vh = vhStable;
+
     for (let k = 0; k < IDS.length; k++) {
       const r = anchors[k].getBoundingClientRect();
       const L = live[k];
       L.x = r.left + r.width / 2; L.y = r.top + r.height / 2; L.size = Math.min(r.width, r.height);
-      const visH = Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, top));
-      const frac = r.height > 0 ? visH / r.height : 0;
-      L.vis = smoothstep(0.1, 0.55, frac);
-      if (k > 0) P += clamp((vh * 0.92 - L.y) / (vh * 0.34), 0, 1);
+    }
+    // P: k + progress of the glide from slot k-1 to slot k. The window runs
+    // from "slot k-1 climbed to LEAVE·vh" to "slot k reached LAND·vh", so the
+    // cube never leaves the screen. Blending the two moving slots with an
+    // eased weight keeps the finger's speed at both ends (no kink): the cube
+    // rides up, slows, then drifts down to meet the next slot.
+    let P = 0;
+    for (let k = 1; k < IDS.length; k++) {
+      const span = Math.max(live[k].y - live[k - 1].y + (LEAVE - LAND) * vh, 0.3 * vh);
+      P += clamp((LEAVE * vh - live[k - 1].y) / span, 0, 1);
     }
     P = clamp(P, 0, IDS.length - 1);
-    if (P > 3.5 || lastY < vh * 0.5) dock.size = 0;
     const i = Math.min(Math.floor(P), IDS.length - 2);
     const f = P - i;
     const t = smooth(f);
-    const mix = (L) => ({ x: lerp(dock.x, L.x, L.vis), y: lerp(dock.y, L.y, L.vis), size: lerp(dock.size, L.size, L.vis), vis: L.vis });
-    const A = mix(live[i]), B = mix(live[i + 1]);
-    out.x = lerp(A.x, B.x, t);
+    const A = live[i], B = live[i + 1];
+    const swoop = Math.sin(Math.PI * f);
+    out.x = lerp(A.x, B.x, t) + swoop * vw * 0.14 * (i % 2 ? -1 : 1);
     out.y = lerp(A.y, B.y, t);
-    out.size = lerp(A.size, B.size, t);
+    out.size = lerp(A.size, B.size, t) * (1 - 0.24 * swoop);
     blendCfg(i, f, out);
-    const vis = lerp(A.vis, B.vis, t);
-    out.shadow *= 0.7 * vis;
-    out.docked = vis < 0.25;
+    out.shadow *= 0.75 * (1 - swoop);
+    out.exact = true;
+    out.docked = false;
     out.P = P; out.active = Math.round(P);
     return out;
   }

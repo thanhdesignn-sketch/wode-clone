@@ -13,8 +13,24 @@
     <link rel="preload" as="image" href="/images/bg.webp" fetchpriority="high" />
     <link rel="preload" as="image" href="/images/W.webp" />
     <link rel="preload" as="image" href="/images/O.webp" />
+    <style>
+      /* paint the preloader before the stylesheet lands */
+      .preloader { position: fixed; inset: 0; z-index: 90; background: #e6ddd2; }
+    </style>
   </head>
   <body class="is-loading">
+    <!-- Preloader: a flat Rubik face twisting while the counter tracks real loading -->
+    <div class="preloader" id="preloader" role="progressbar" aria-label="Loading WO'DE" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+      <div class="pl-bg"></div>
+      <div class="pl-stage" aria-hidden="true">
+        <div class="pl-face"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
+      <div class="pl-meta" aria-hidden="true">
+        <span class="pl-count"><span class="pl-num">0</span><small>%</small></span>
+        <span class="pl-rule"></span>
+        <span class="pl-tag">Creative<br />team</span>
+      </div>
+    </div>
     <!-- Background: sunlit studio wall + grid (fixed) -->
     <div class="bg-layer" aria-hidden="true">
       <img class="bg-img" src="/images/bg.webp" alt="" width="1919" height="1080" fetchpriority="high" decoding="async" />
@@ -127,9 +143,17 @@
             </button>
           </div>
         </div>
-        <button type="button" class="rubik-anchor anchor-work" data-section="work" aria-label="Spin the cube"></button>
-        <div class="work-stage" aria-live="polite"></div>
+        <div class="work-stage">
+          <button type="button" class="rubik-anchor anchor-work" data-section="work" aria-label="Spin the cube"></button>
+          <div class="work-list" aria-live="polite"></div>
+        </div>
         <div class="work-foot">
+          <div class="ring-caption" aria-live="polite">
+            <span class="rc-text"><strong class="rc-title"></strong><small class="rc-meta"></small></span>
+            <a class="rc-view" target="_blank" rel="noopener">View
+              <svg width="16" height="16" viewBox="0 0 38 38" fill="none" aria-hidden="true"><circle cx="8.5" cy="19" r="4.5" stroke="currentColor" stroke-width="2.6"/><line x1="13" y1="19" x2="33" y2="19" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><polyline points="27.5,13.5 33.5,19 27.5,24.5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </a>
+          </div>
           <a class="pill-btn view-all glass-edge" href="https://wode-website.vercel.app/view-all-projects" target="_blank" rel="noopener">
             <span>View all</span>
             <svg width="20" height="20" viewBox="0 0 38 38" fill="none" aria-hidden="true"><circle cx="8.5" cy="19" r="4.5" stroke="currentColor" stroke-width="2.4"/><line x1="13" y1="19" x2="33" y2="19" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><polyline points="27.5,13.5 33.5,19 27.5,24.5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -237,8 +261,6 @@
       </div>
     </aside>
 
-    <!-- Mobile: the docked cube doubles as a "next section" button -->
-    <button type="button" class="dock-btn" aria-label="Scroll to next section" tabindex="-1"></button>
 
     <script type="module" src="/src/main.js"></script>
   </body>

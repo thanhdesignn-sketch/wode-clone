@@ -9,6 +9,7 @@ import {
   HemisphereLight, PMREMGenerator, BufferAttribute, CanvasTexture, Vector3, Matrix4,
   SRGBColorSpace, NeutralToneMapping, DoubleSide, MathUtils,
 } from 'three';
+import { createSunBeam } from './sunbeam.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 const TILE_COLORS = ['#ffb62f', '#f98822', '#f7cb95'];
@@ -47,61 +48,90 @@ function buildEnvironment(renderer) {
   return rt.texture;
 }
 
-function makeCubieGeometry(base, faceColors) {
+function makeCubieGeometry(base, faceColors, faceIds) {
   // RoundedBoxGeometry keeps BoxGeometry's 6 groups (+x,-x,+y,-y,+z,-z):
   // bake one colour per face into vertex colours → one draw call per cubie.
+  // Coloured tiles also get an id: their live colour comes from a uniform
+  // palette so tiles can swap colours without touching the geometry.
   const g = base.clone();
   const count = g.attributes.position.count;
   const colors = new Float32Array(count * 3);
   const tile = new Float32Array(count);
+  const ids = new Float32Array(count);
   const index = g.index ? g.index.array : null; // RoundedBoxGeometry is non-indexed
   const tmp = new Color();
   g.groups.forEach((grp, fi) => {
     const hex = faceColors[grp.materialIndex ?? fi];
     tmp.set(hex);
     const isTile = hex !== INNER_COLOR ? 1 : 0;
+    const id = faceIds[grp.materialIndex ?? fi];
     for (let i = grp.start; i < grp.start + grp.count; i++) {
       const v = index ? index[i] : i;
       colors[v * 3] = tmp.r; colors[v * 3 + 1] = tmp.g; colors[v * 3 + 2] = tmp.b;
       tile[v] = isTile;
+      ids[v] = id;
     }
   });
   g.setAttribute('color', new BufferAttribute(colors, 3));
   g.setAttribute('aTile', new BufferAttribute(tile, 1));
+  g.setAttribute('aTileId', new BufferAttribute(ids, 1));
   g.clearGroups();
   return g;
 }
 
-// "Breathing light wave": the band position is in a frame that follows the
-// cube's placement but NOT its rotation, so the light always travels from the
-// sun corner (top-right) down to bottom-left, whatever the cube is doing.
-function addLightWave(material, uniforms) {
+// One shader patch for the cube material:
+//  • live tile colours (uniform palette indexed per tile) → random colour swaps
+//  • "breathing light wave": a soft band travelling from the sun corner
+//    (top-right) to bottom-left, in a frame that follows the cube's placement
+//    but NOT its rotation
+//  • a moving glossy streak: the reflection of a long strip light. It lives in
+//    reflection space, so it slides across every tile like a real softbox
+//    reflection as the strip (or the cube) moves.
+const TILE_COUNT = 54;
+function patchMaterial(material, uniforms) {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         attribute float aTile;
+        attribute float aTileId;
+        uniform vec3 uTileCol[${TILE_COUNT}];
         uniform vec3 uCenter;
         uniform float uScale;
         varying float vTile;
+        varying vec3 vTileCol;
         varying vec3 vWaveP;`)
       .replace('#include <project_vertex>', `#include <project_vertex>
         vWaveP = ((modelMatrix * vec4(transformed, 1.0)).xyz - uCenter) / max(uScale, 1e-4);
-        vTile = aTile;`);
+        vTile = aTile;
+        vTileCol = uTileCol[int(aTileId + 0.5)];`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform float uFront;
         uniform float uAmp;
+        uniform vec3 uBarN;
+        uniform float uStreak;
         varying float vTile;
+        varying vec3 vTileCol;
         varying vec3 vWaveP;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+        diffuseColor.rgb = mix(diffuseColor.rgb, vTileCol, vTile);
         float waveS = dot(vWaveP, vec3(0.6623, 0.6623, 0.3502));
         float wavePulse = exp(-pow((waveS - uFront) / 0.9, 2.0)) * vTile * uAmp;
         diffuseColor.rgb *= 1.0 + wavePulse;`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        totalEmissiveRadiance += diffuseColor.rgb * wavePulse * 0.6;`);
+        totalEmissiveRadiance += diffuseColor.rgb * wavePulse * 0.6;`)
+      .replace('#include <opaque_fragment>', `
+        {
+          vec3 Vv = normalize(vViewPosition);
+          vec3 Rr = reflect(-Vv, normalize(normal));
+          float dBar = dot(Rr, uBarN);
+          float streak = exp(-dBar * dBar * 90.0) * smoothstep(-0.35, 0.45, Rr.z);
+          outgoingLight += vec3(1.0, 0.95, 0.86) * streak * uStreak * (0.55 + 0.45 * vTile);
+        }
+        #include <opaque_fragment>`);
   };
-  material.customProgramCacheKey = () => 'wode-light-wave';
+  material.customProgramCacheKey = () => 'wode-rubik-v2';
 }
 
 const easeInOutSine = (t) => -(Math.cos(Math.PI * t) - 1) / 2;
@@ -166,28 +196,93 @@ export function createRubik(canvas, opts = {}) {
     ? new MeshPhysicalMaterial({ vertexColors: true, roughness: 0.42, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.07, ior: 1.5, envMapIntensity: 0.95 })
     : new MeshStandardMaterial({ vertexColors: true, roughness: 0.3, metalness: 0, envMapIntensity: 1.05 });
 
-  const wave = {
+  // ---- Live tile palette (54 tiles) ----------------------------------------
+  const PALETTE = TILE_COLORS.map((h) => new Color(h));
+  const tileCol = new Float32Array(TILE_COUNT * 3);
+  const tiles = []; // { from, to, t, dur } per tile, colours as palette indices
+  const writeTile = (i, c) => { tileCol[i * 3] = c.r; tileCol[i * 3 + 1] = c.g; tileCol[i * 3 + 2] = c.b; };
+
+  const uniforms = {
     uFront: { value: -10 }, uAmp: { value: reduced ? 0 : 0.2 },
     uCenter: { value: new Vector3() }, uScale: { value: 1 },
+    uTileCol: { value: tileCol },
+    uBarN: { value: new Vector3(0, 0, 1) }, uStreak: { value: 0 },
   };
-  addLightWave(material, wave);
+  const wave = uniforms;
+  patchMaterial(material, uniforms);
   const BEAT = 2.4, SWEEP = 1.5; // one breath every 2.4 s, the light crosses in 1.5 s
 
-  const pick = () => TILE_COLORS[(Math.random() * TILE_COLORS.length) | 0];
+  const pickIdx = () => (Math.random() * PALETTE.length) | 0;
   const pieces = [];
+  let nextId = 0;
   for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) {
     if (!x && !y && !z) continue;
-    const faces = [
-      x === 1 ? pick() : INNER_COLOR, x === -1 ? pick() : INNER_COLOR,
-      y === 1 ? pick() : INNER_COLOR, y === -1 ? pick() : INNER_COLOR,
-      z === 1 ? pick() : INNER_COLOR, z === -1 ? pick() : INNER_COLOR,
-    ];
-    const mesh = new Mesh(makeCubieGeometry(base, faces), material);
+    const outward = [x === 1, x === -1, y === 1, y === -1, z === 1, z === -1];
+    const ids = outward.map((o) => {
+      if (!o) return 0;
+      const id = nextId++;
+      const c = pickIdx();
+      tiles[id] = { from: c, to: c, t: 1, dur: 1 };
+      writeTile(id, PALETTE[c]);
+      return id;
+    });
+    const faces = outward.map((o) => (o ? TILE_COLORS[0] : INNER_COLOR));
+    const mesh = new Mesh(makeCubieGeometry(base, faces, ids), material);
     mesh.position.set(x, y, z);
     core.add(mesh);
     pieces.push(mesh);
   }
   base.dispose();
+
+  // Random colour swaps across the whole cube: a tile every ~0.28 s blends to
+  // another tone over ~1 s, so a few are always shifting — lively, not noisy.
+  const tmpCol = new Color();
+  let swapClock = 0;
+  function updateTiles(dt) {
+    if (reduced) return;
+    swapClock -= dt;
+    if (swapClock <= 0) {
+      swapClock = 0.22 + Math.random() * 0.14;
+      for (let tries = 0; tries < 6; tries++) {
+        const i = (Math.random() * TILE_COUNT) | 0;
+        const tl = tiles[i];
+        if (tl.t < 1) continue;
+        let n = pickIdx();
+        if (n === tl.to) n = (n + 1 + ((Math.random() * 2) | 0)) % PALETTE.length;
+        tl.from = tl.to; tl.to = n; tl.t = 0; tl.dur = 0.85 + Math.random() * 0.5;
+        break;
+      }
+    }
+    for (let i = 0; i < TILE_COUNT; i++) {
+      const tl = tiles[i];
+      if (tl.t >= 1) continue;
+      tl.t = Math.min(1, tl.t + dt / tl.dur);
+      tmpCol.copy(PALETTE[tl.from]).lerp(PALETTE[tl.to], easeInOutSine(tl.t));
+      writeTile(i, tmpCol);
+    }
+  }
+
+  // ---- Glossy streak: reflection of a long strip light that sweeps across ----
+  // The strip is a great circle in reflection space containing a fixed
+  // diagonal direction D and a direction Q that slides left↔right.
+  const STRIP_D = new Vector3(-0.55, 1, 0.1).normalize();
+  const stripQ = new Vector3();
+  const streak = { cur: 0.6, amp: 0 };
+  function updateStreak(dt) {
+    const target = fx.sweep + (reduced ? 0 : Math.sin(time * 0.55) * 0.22);
+    streak.cur = damp(streak.cur, target, reduced ? 20 : 3.2, dt);
+    stripQ.set(streak.cur, 0.18, 1).normalize();
+    uniforms.uBarN.value.crossVectors(STRIP_D, stripQ).normalize();
+    streak.amp = damp(streak.amp, fx.intro > 0.5 ? 0.85 : 0, 2, dt);
+    uniforms.uStreak.value = streak.amp * (tier === 'high' ? 1 : 0.8);
+  }
+
+  // ---- Sun beam from the window (top-right) onto the cube, with dust --------
+  const beam = createSunBeam({ dust: tier === 'high' ? (isMobile ? 34 : 70) : 0, reduced });
+  scene.add(beam.object);
+
+  // ---- Extra layers (e.g. the Work card ring) share this scene/camera -------
+  const layers = [];
 
   // Soft contact shadow — a camera-facing ellipse below the cube
   const shadowTex = makeShadowTexture();
@@ -233,7 +328,7 @@ export function createRubik(canvas, opts = {}) {
   const cur = { x: 0, y: 0, size: 0, rx: 0.38, ry: 0.68, rz: -0.14, shadow: 0 };
   const tgt = { x: 0, y: 0, size: 0, rx: 0.38, ry: 0.68, rz: -0.14, shadow: 0, mode: 'alternating' };
   let first = true;
-  const fx = { pop: 1, intro: 0, scrollSpin: 0, tiltX: 0, tiltY: 0, freeze: false, waveFront: null };
+  const fx = { pop: 1, intro: 0, scrollSpin: 0, tiltX: 0, tiltY: 0, freeze: false, waveFront: null, sweep: 0.6, beam: 1 };
   let yawStep = 0;
 
   function resize() {
@@ -272,12 +367,17 @@ export function createRubik(canvas, opts = {}) {
     if (fx.freeze) dt = 0;
     time += dt;
 
-    // smooth placement
+    // placement: desktop eases toward the target; mobile (exact) follows the
+    // scroll 1:1 — the target is already a smooth function of scroll there.
     if (first && tgt.size > 0) { Object.assign(cur, { x: tgt.x, y: tgt.y, size: tgt.size, rx: tgt.rx, ry: tgt.ry, rz: tgt.rz }); first = false; }
-    const L = reduced ? 14 : 7.5;
-    cur.x = damp(cur.x, tgt.x, L, dt);
-    cur.y = damp(cur.y, tgt.y, L, dt);
-    cur.size = damp(cur.size, tgt.size, L, dt);
+    if (tgt.exact) {
+      cur.x = tgt.x; cur.y = tgt.y; cur.size = tgt.size;
+    } else {
+      const L = reduced ? 14 : 7.5;
+      cur.x = damp(cur.x, tgt.x, L, dt);
+      cur.y = damp(cur.y, tgt.y, L, dt);
+      cur.size = damp(cur.size, tgt.size, L, dt);
+    }
     cur.rx = damp(cur.rx, tgt.rx, 5, dt);
     cur.ry = damp(cur.ry, tgt.ry, 5, dt);
     cur.rz = damp(cur.rz, tgt.rz, 5, dt);
@@ -334,6 +434,15 @@ export function createRubik(canvas, opts = {}) {
       shadow.material.opacity = shOpacity;
     }
 
+    updateTiles(dt);
+    updateStreak(dt);
+    beam.update({
+      dt, time, upp, W, H, camZ: CAM_Z, dpr,
+      x: wx, y: wy, size: sizeW * fx.pop * Math.min(1, fx.intro), visible: root.visible,
+      strength: Math.min(1, fx.intro) * fx.beam,
+    });
+    for (const layer of layers) layer.update({ dt, time, upp, W, H, camera, cube: { x: cur.x, y: cur.y, size: cur.size } });
+
     watchPerf(dt);
     renderer.render(scene, camera);
   }
@@ -376,6 +485,13 @@ export function createRubik(canvas, opts = {}) {
     nudgeYaw(dir = 1) { yawStep += dir * Math.PI / 2; },
     get dpr() { return dpr; },
     get tier() { return tier; },
+    scene, camera, renderer,
+    addLayer(layer) { layers.push(layer); if (layer.object) scene.add(layer.object); },
+    /** Compile every shader up front (the preloader waits for this). */
+    warm() {
+      update(0);
+      return renderer.compileAsync ? renderer.compileAsync(scene, camera).catch(() => {}) : Promise.resolve();
+    },
     dispose() { renderer.dispose(); },
   };
 }

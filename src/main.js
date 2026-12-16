@@ -2,12 +2,14 @@ import './styles.css';
 import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { ScrollToPlugin } from 'gsap/ScrollToPlugin';
+import { SplitText } from 'gsap/SplitText';
 import Lenis from 'lenis';
 import { createFlight, IDS } from './flight.js';
 import { initWork } from './work.js';
 import { initContact } from './contact.js';
+import { createPreloader } from './preloader.js';
 
-gsap.registerPlugin(ScrollTrigger, ScrollToPlugin);
+gsap.registerPlugin(ScrollTrigger, ScrollToPlugin, SplitText);
 ScrollTrigger.config({ ignoreMobileResize: true });
 
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -25,7 +27,9 @@ const state = {
   flightOut: null,
 };
 const flight = createFlight();
-if (new URLSearchParams(location.search).has('debug')) window.__wode = state;
+const loader = createPreloader({ gsap, reduced });
+// Test hook for the local dev server only; stripped from production builds.
+if (import.meta.env.DEV && new URLSearchParams(location.search).has('debug')) window.__wode = state;
 
 /* ------------------------------------------------------------------------ */
 /* Navigation                                                               */
@@ -77,7 +81,6 @@ document.addEventListener('click', (e) => {
   else goTo(idx);
 });
 $('.scroll-next').addEventListener('click', () => goTo(state.active >= IDS.length - 1 ? 0 : state.active + 1));
-$('.dock-btn').addEventListener('click', () => goTo(state.active >= IDS.length - 1 ? 0 : state.active + 1));
 $$('a[href="#capability-profile"]').forEach((a) => a.addEventListener('click', (e) => e.preventDefault()));
 
 /* Mobile menu ------------------------------------------------------------- */
@@ -143,37 +146,80 @@ function intro() {
 }
 
 /* ------------------------------------------------------------------------ */
-/* Section reveals (shared builder; desktop passes containerAnimation)      */
+/* Text motion: copy rises line by line (masked) when its section arrives,  */
+/* and drifts off / fades as the section scrolls away. Desktop passes the   */
+/* horizontal tween as containerAnimation. Off under reduced motion.        */
 /* ------------------------------------------------------------------------ */
-function reveals(container) {
-  if (reduced) return; // content is simply there; no entrance motion
-  const st = (trigger, extra = {}) => (container
-    ? { trigger, containerAnimation: container, start: 'left 62%', once: true, ...extra }
-    : { trigger, start: 'top 78%', once: true, ...extra });
+function textMotion(container) {
+  if (reduced) return; // content is simply there; no motion
+  const desk = !!container;
+  // play on arrival, reset once scrolled back before the start: it replays
+  // every time a section is reached again
+  const at = (el, parent) => ({
+    trigger: desk ? parent : el,
+    ...(desk ? { containerAnimation: container, start: 'left 84%' } : { start: 'top 92%' }),
+    toggleActions: 'play none none reset',
+  });
+  const lines = (el, parent, delay = 0) => el && SplitText.create(el, {
+    type: 'lines', mask: 'lines', autoSplit: true,
+    onSplit: (self) => gsap.from(self.lines, {
+      yPercent: 115, duration: 1.05, ease: 'expo.out', stagger: 0.09, delay: desk ? delay : 0, scrollTrigger: at(el, parent),
+    }),
+  });
+  const wipe = (el, parent, delay = 0, round = '') => el && gsap.fromTo(el, { clipPath: `inset(0% 100% 0% 0%${round})` }, {
+    clipPath: `inset(0% 0% 0% 0%${round})`, duration: 1.1, ease: 'expo.out', delay: desk ? delay : 0, scrollTrigger: at(el, parent),
+  });
+  const lift = (els, parent, delay = 0) => {
+    const list = els.filter(Boolean);
+    if (!list.length) return;
+    const from = { y: 26, autoAlpha: 0 };
+    const to = { y: 0, autoAlpha: 1, duration: 0.85, ease: 'power3.out' };
+    if (desk) gsap.fromTo(list, from, { ...to, stagger: 0.07, delay, scrollTrigger: at(list[0], parent) });
+    else list.forEach((el) => gsap.fromTo(el, from, { ...to, scrollTrigger: at(el, parent) }));
+  };
 
-  // ABOUT — mirrors the original's staggered slide-ins
-  gsap.fromTo('#about .about-tag', { y: -36, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.8, ease: 'power3.out', scrollTrigger: st('#about .about-copy') });
-  gsap.fromTo('#about [data-reveal="x"]', { x: container ? 56 : 28, autoAlpha: 0 }, {
-    x: 0, autoAlpha: 1, duration: 0.9, ease: 'power3.out', stagger: 0.12, scrollTrigger: st('#about .about-copy'),
+  // ABOUT
+  const about = $('#about .about-copy');
+  lines($('#about .about-tag'), about, 0);
+  $$('#about .about-statement').forEach((row, i) => {
+    wipe(row.querySelector('.about-logo'), about, 0.08 + i * 0.14);
+    lines(row.querySelector('.about-heading'), about, 0.16 + i * 0.14);
   });
-  // WORK
-  gsap.fromTo('#work .work-head', { y: 24, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.8, ease: 'power3.out', scrollTrigger: st('#work') });
-  gsap.fromTo('#work .work-stage', { y: 40, autoAlpha: 0, rotationX: 8, transformPerspective: 900 }, {
-    y: 0, autoAlpha: 1, rotationX: 0, duration: 1.1, ease: 'expo.out', scrollTrigger: st('#work .work-stage'),
+  lines($('#about .about-desc'), about, 0.42);
+  wipe($('#about .about-cta'), about, 0.62, ' round 999px');
+  // WORK (the ring blooms in on arrival; its cards live in WebGL)
+  lift([$('#work .work-tabs'), $('#work .work-catnav')], $('#work'), 0);
+  lift([$('#work .work-foot')], $('#work'), 0.35);
+  ScrollTrigger.create({
+    ...(desk ? { trigger: '#work', containerAnimation: container, start: 'left 55%', end: 'right 45%' }
+      : { trigger: '#work .work-stage', start: 'top 72%', end: 'bottom 28%' }),
+    onEnter: () => state.ring?.bloom(),
+    onEnterBack: () => state.ring?.bloom(),
   });
-  gsap.fromTo('#work .work-foot', { autoAlpha: 0 }, { autoAlpha: 1, duration: 0.8, scrollTrigger: st('#work .work-foot', container ? {} : { start: 'top 92%' }) });
   // WHY
-  gsap.fromTo('#why .why-title', { x: -30, autoAlpha: 0 }, { x: 0, autoAlpha: 1, duration: 0.9, ease: 'power3.out', scrollTrigger: st('#why') });
-  if (container) {
+  lines($('#why .why-title'), $('#why'), 0);
+  if (desk) {
     gsap.fromTo(['#why .why-frame', '.why-lines-front img'], { scale: 1.08, autoAlpha: 0 }, {
-      scale: 1, autoAlpha: 1, duration: 1.4, ease: 'expo.out', scrollTrigger: st('#why', { start: 'left 55%' }),
+      scale: 1, autoAlpha: 1, duration: 1.4, ease: 'expo.out', scrollTrigger: { ...at(null, '#why'), start: 'left 55%' },
     });
   }
   // CONTACT
-  gsap.fromTo('#contact .contact-tabs', { y: 24, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.8, ease: 'power3.out', scrollTrigger: st('#contact .contact-col') });
-  gsap.fromTo('#contact .contact-form > *', { y: 26, autoAlpha: 0 }, {
-    y: 0, autoAlpha: 1, duration: 0.8, ease: 'power3.out', stagger: 0.07, scrollTrigger: st('#contact .contact-col'),
-  });
+  const col = $('#contact .contact-col');
+  lift($$('#contact .contact-tabs > *'), col, 0);
+  lift($$('#contact .contact-form > *'), col, 0.18);
+
+  // DRIFT: as a section leaves, its copy floats off a little faster than
+  // the page and fades (scrubbed with the scroll)
+  if (desk) {
+    const out = (panel) => ({ trigger: panel, containerAnimation: container, start: 'left left', end: 'right left', scrub: true });
+    gsap.to('#about .about-copy', { x: () => -window.innerWidth * 0.08, opacity: 0.12, ease: 'none', scrollTrigger: out('#about') });
+    gsap.to('#work .work-head', { x: () => -window.innerWidth * 0.06, opacity: 0.1, ease: 'none', scrollTrigger: out('#work') });
+    gsap.to('#why .why-title', { x: () => -window.innerWidth * 0.05, opacity: 0.1, ease: 'none', scrollTrigger: out('#why') });
+  } else {
+    $$('#about .about-tag, #about .about-statement, #about .about-desc, #about .about-cta, #work .work-head, #why .why-title').forEach((el) => {
+      gsap.to(el, { y: -44, opacity: 0, ease: 'none', scrollTrigger: { trigger: el, start: 'top 22%', end: 'bottom top', scrub: true } });
+    });
+  }
 }
 
 /* ------------------------------------------------------------------------ */
@@ -192,6 +238,7 @@ mm.add(DESKTOP_MQ, () => {
   if (!coarse && !reduced) {
     state.lenis = new Lenis({ lerp: 0.085, wheelMultiplier: 0.9, smoothWheel: true });
     state.lenis.on('scroll', ScrollTrigger.update);
+    if (document.documentElement.classList.contains('pl-lock')) state.lenis.stop(); // resumes after the preloader
   }
   const lenisRaf = (t) => state.lenis?.raf(t * 1000);
   gsap.ticker.add(lenisRaf);
@@ -246,7 +293,7 @@ mm.add(DESKTOP_MQ, () => {
   window.addEventListener('wheel', onWheel, { passive: true });
   state.lenis?.on('scroll', onLenisScroll);
 
-  reveals(state.hTween);
+  textMotion(state.hTween);
 
   // Home parallax as the first panel slides away
   const homeOut = { trigger: '#home', containerAnimation: state.hTween, start: 'left left', end: 'right left', scrub: true };
@@ -257,9 +304,10 @@ mm.add(DESKTOP_MQ, () => {
   gsap.to('.script', { y: -40, ease: 'none', scrollTrigger: homeOut });
 
   // Rubik tilt toward the pointer
-  const tilt = { x: 0, y: 0 };
+  const tilt = { x: 0, y: 0, px: null };
   const onMove = (e) => {
-    tilt.y = (e.clientX / window.innerWidth - 0.5) * 0.28;
+    tilt.px = e.clientX / window.innerWidth;
+    tilt.y = (tilt.px - 0.5) * 0.28;
     tilt.x = (e.clientY / window.innerHeight - 0.5) * 0.2;
   };
   if (!coarse) window.addEventListener('pointermove', onMove, { passive: true });
@@ -286,7 +334,7 @@ mm.add(DESKTOP_MQ, () => {
 
 mm.add('(max-width: 1023px)', () => {
   state.desktop = false;
-  reveals(null);
+  textMotion(null);
 
   if (!reduced) mobileScrub();
 
@@ -314,7 +362,6 @@ function mobileScrub() {
 /* Frame loop: flight → rubik, nav state, why outline overlay                */
 /* ------------------------------------------------------------------------ */
 let whyBox = { w: 0, h: 0 };
-const dockBtn = $('.dock-btn');
 const damp = (a, b, l, dt) => a + (b - a) * (1 - Math.exp(-l * dt));
 
 gsap.ticker.add((time, deltaMs) => {
@@ -340,7 +387,6 @@ gsap.ticker.add((time, deltaMs) => {
   const scrolled = !state.desktop && window.scrollY > 24;
   if (scrolled !== state.scrolled) { state.scrolled = scrolled; document.body.classList.toggle('is-scrolled', scrolled); }
   setActive(out.active);
-  dockBtn.classList.toggle('is-docked', !state.desktop && out.docked && out.P < 3.5);
 
   const rb = state.rubik;
   if (rb) {
@@ -349,6 +395,12 @@ gsap.ticker.add((time, deltaMs) => {
     const tilt = state.tilt;
     rb.fx.tiltX = damp(rb.fx.tiltX, tilt ? tilt.x : 0, 3, dt);
     rb.fx.tiltY = damp(rb.fx.tiltY, tilt ? tilt.y : 0, 3, dt);
+    // glossy streak position: follows the pointer on desktop, the scroll on phones
+    if (state.desktop) rb.fx.sweep = tilt?.px != null ? (tilt.px - 0.5) * 2.6 : 0.6;
+    else {
+      const ph = window.scrollY / (window.innerHeight * 1.1);
+      rb.fx.sweep = (1 - 2 * Math.abs((ph % 2) - 1)) * 1.3;
+    }
     rb.update(dt);
   }
 });
@@ -371,26 +423,53 @@ function pickTier() {
 
 async function bootRubik() {
   if (!webglOK()) return;
-  const { createRubik } = await import('./rubik.js');
+  const [{ createRubik }, { createRing }] = await Promise.all([import('./rubik.js'), import('./ring.js')]);
+  loader?.mark('modules');
   const canvas = $('#rubik-canvas');
   const rb = createRubik(canvas, { reducedMotion: reduced, mobile: !state.desktop, tier: pickTier() });
   state.rubik = rb;
   new ResizeObserver(() => rb.resize()).observe(canvas);
+  const ring = createRing({ stage: $('.work-stage'), anchor: $('.anchor-work'), mobile: !state.desktop, reduced, onSelect: work.onSelect });
+  rb.addLayer(ring);
+  work.attachRing(ring);
+  state.ring = ring;
+  await rb.warm();
+  loader?.mark('warm');
+  return rb;
+}
+function revealRubik() {
+  const rb = state.rubik;
+  if (!rb) return;
   gsap.fromTo(rb.fx, { intro: 0 }, { intro: 1, duration: reduced ? 0.01 : 1.6, ease: 'elastic.out(1, 0.6)' });
   if (!reduced) { rb.fx.scrollSpin = -Math.PI * 0.75; }
 }
 
-const introTl = intro();
-initWork({ gsap, reduced, onLayout: () => ScrollTrigger.refresh() });
+const work = initWork({ gsap, reduced, onLayout: () => ScrollTrigger.refresh() });
 initContact({ gsap, reduced });
 
-const startRubik = () => bootRubik().catch((err) => console.warn('Rubik disabled:', err));
-if (document.readyState === 'complete') setTimeout(startRubik, 60);
-else window.addEventListener('load', () => setTimeout(startRubik, 60), { once: true });
-
-// deep links (#work etc.)
-const hashIdx = IDS.indexOf(location.hash.slice(1));
-if (hashIdx > 0) window.addEventListener('load', () => setTimeout(() => goTo(hashIdx, true), 50), { once: true });
+// Boot: the 3D modules load while the preloader counts; when it reaches 100%
+// its flat Rubik flies into the cube's slot, the 3D cube pops in on the same
+// spot and the hero copy rises.
+let introTl = null;
+const hashIdx = IDS.indexOf(location.hash.slice(1)); // deep links (#work etc.)
+const booted = bootRubik().catch((err) => { console.warn('Rubik disabled:', err); return null; });
+booted.then(() => { loader?.mark('modules'); loader?.mark('warm'); });
+function enter() {
+  if (hashIdx > 0) goTo(hashIdx, true);
+  const startIntro = () => { introTl = intro(); };
+  if (!loader) { startIntro(); booted.then(revealRubik); return; }
+  // two frames so the deep-linked panel has been laid out before measuring
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    loader.exit({
+      target: flight.anchors[Math.max(0, hashIdx)],
+      onStart: () => gsap.delayedCall(reduced ? 0 : 0.3, startIntro),
+      onLand: () => booted.then(revealRubik),
+      onDone: () => { state.lenis?.start(); ScrollTrigger.refresh(); },
+    });
+  }));
+}
+if (loader) loader.finished.then(enter);
+else enter();
 
 document.fonts?.ready.then(() => ScrollTrigger.refresh());
 export { introTl };
