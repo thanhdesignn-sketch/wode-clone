@@ -412,7 +412,10 @@ a { color: inherit; }
   /* WORK */
   .work { display: block; padding: 0; }
   .work-head { position: absolute; top: 100px; left: 40px; right: 48px; justify-content: flex-start; }
-  .work-tabs { display: flex; align-items: center; gap: 18px; padding: 12px 0; overflow-x: auto; scrollbar-width: none; }
+  /* a scroller clips everything outside its box: room for the tabs' soft
+     shadows on every side, cancelled by a negative margin so nothing moves */
+  .work-tabs { display: flex; align-items: center; gap: 18px; padding: 22px 32px 38px; margin: -10px -32px -26px; overflow-x: auto; scrollbar-width: none; }
+  .work-tabs::-webkit-scrollbar { display: none; }
   .work-tab {
     flex: none; border: 0; cursor: pointer; padding: 10px 24px; border-radius: 999px; font-size: 15px; font-weight: 600; color: #8a7f72;
     background: #ffffff2e; box-shadow: 0 2px 10px #0000000a, inset 0 0 0 1px #ffffff59; filter: blur(1.1px); opacity: .9;

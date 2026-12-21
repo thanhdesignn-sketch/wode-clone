@@ -18,20 +18,37 @@ const smooth = (t) => t * t * (3 - 2 * t);
 const smoothstep = (a, b, v) => smooth(Math.min(1, Math.max(0, (v - a) / (b - a))));
 const damp = (a, b, l, dt) => a + (b - a) * (1 - Math.exp(-l * dt));
 
-function bentCard() {
-  const g = new PlaneGeometry(1, 1 / ASPECT, 24, 1);
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i);
-    p.setZ(i, -0.16 * x * x); // edges curl away → a gently curved print
-  }
-  g.computeVertexNormals();
-  return g;
+// A flat sheet cut into thin columns: the vertex shader bends it.
+function cardGeometry() {
+  return new PlaneGeometry(1, 1 / ASPECT, 40, 1);
 }
 
+// Physical bend, all in card units (x in -0.5..0.5, z toward the viewer):
+//  • uBend: the card follows the ring — convex on the near side (edges fall
+//    away), concave on the far side where you look at the ring's inner face.
+//  • uFlex: signed paper flex from the card's own spring. It deepens the curve
+//    and curls the trailing edge back and in, like a print swept through air.
+//  • uPersp: a stronger, card-local perspective (view units) so curved edges
+//    and turned cards foreshorten like a close-up lens, without touching the
+//    camera the Rubik uses.
 function patchCard(mat, u) {
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, u);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        uniform float uBend, uFlex, uPersp;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float bx = position.x;
+        float trail = smoothstep(0.12, -0.5, bx * sign(uFlex)); // 1 at the trailing edge
+        float fl = abs(uFlex);
+        transformed.z += -uBend * bx * bx - fl * (0.42 * bx * bx + 0.2 * trail * trail);
+        transformed.x -= uFlex * 0.05 * trail * trail;`)
+      .replace('#include <project_vertex>', `
+        vec4 mvPosition = modelViewMatrix * vec4(transformed, 1.0);
+        vec4 mvCenter = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        float dz = mvPosition.z - mvCenter.z;
+        mvPosition.xy = mvCenter.xy + (mvPosition.xy - mvCenter.xy) * (uPersp / max(uPersp - dz, uPersp * 0.3));
+        gl_Position = projectionMatrix * mvPosition;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform sampler2D uBlurMap;
@@ -103,7 +120,7 @@ export function createRing({ stage, anchor, mobile = false, reduced = false, onS
   object.add(tilt);
   object.visible = false;
 
-  const geo = bentCard();
+  const geo = cardGeometry();
   const loader = new TextureLoader();
   loader.setCrossOrigin('anonymous');
   const cache = new Map(); // url → { tex, blur }
@@ -113,14 +130,17 @@ export function createRing({ stage, anchor, mobile = false, reduced = false, onS
 
   const cards = [];
   for (let k = 0; k < N; k++) {
-    const u = { uBlurMap: { value: blank }, uBlur: { value: 0 }, uFade: { value: 0 }, uHover: { value: 0 }, uWall: { value: WALL } };
+    const u = {
+      uBlurMap: { value: blank }, uBlur: { value: 0 }, uFade: { value: 0 }, uHover: { value: 0 }, uWall: { value: WALL },
+      uBend: { value: 0 }, uFlex: { value: 0 }, uPersp: { value: 1 },
+    };
     const mat = new MeshBasicMaterial({ map: blank, transparent: true, side: DoubleSide, toneMapped: false });
     patchCard(mat, u);
     const mesh = new Mesh(geo, mat);
     mesh.matrixAutoUpdate = false; // composed by hand each frame (TRS × shear)
     mesh.userData.k = k;
     tilt.add(mesh);
-    cards.push({ mesh, u, item: null, appear: 0, hover: 0 });
+    cards.push({ mesh, u, item: null, appear: 0, hover: 0, flex: 0, flexV: 0 });
   }
 
   function texturesFor(item) {
@@ -148,8 +168,11 @@ export function createRing({ stage, anchor, mobile = false, reduced = false, onS
 
   // ---- state ----------------------------------------------------------------
   let items = [];
-  let rot = 0, rotTarget = 0, vel = 0;
-  let dragging = false, lastX = 0, lastT = 0, moved = 0, downAt = 0;
+  // rot: what is drawn; rotV: its angular speed (rad/s). Free, rot rides a
+  // light spring to rotTarget (keeps the speed of a fling, settles with a
+  // small overshoot); dragged, it trails the finger by a few ms of smoothing.
+  let rot = 0, rotTarget = 0, rotV = 0;
+  let dragging = false, lastX = 0, moved = 0, downAt = 0, sx = 0, sy = 0, axis = null;
   let idle = 0;
   let hovered = -1;
   let pxR = 1; // last layout: ring radius in px (for drag scaling)
@@ -222,23 +245,25 @@ export function createRing({ stage, anchor, mobile = false, reduced = false, onS
   }
 
   // ---- input (pointer events on the DOM stage; the canvas ignores pointers) --
+  const settle = (proj = rot) => { rotTarget = Math.round(proj / STEP) * STEP; };
   stage.addEventListener('pointerdown', (e) => {
     if (!items.length || e.button > 0) return;
-    dragging = true; moved = 0; lastX = e.clientX; lastT = performance.now(); downAt = lastT; vel = 0;
+    dragging = true; moved = 0; lastX = sx = e.clientX; sy = e.clientY; downAt = performance.now();
+    // a mouse always turns the ring; a finger first shows which way it goes
+    axis = e.pointerType === 'mouse' ? 'x' : null;
+    rotTarget = rot;
     stage.setPointerCapture?.(e.pointerId);
   });
   stage.addEventListener('pointermove', (e) => {
     if (dragging) {
-      const now = performance.now();
+      if (!axis && Math.hypot(e.clientX - sx, e.clientY - sy) > 6) {
+        axis = Math.abs(e.clientX - sx) >= Math.abs(e.clientY - sy) ? 'x' : 'y';
+        if (axis === 'y') { dragging = false; settle(); return; } // a page swipe, not a spin
+      }
       const dx = e.clientX - lastX;
       lastX = e.clientX;
       moved += Math.abs(dx);
-      const dRot = (dx / Math.max(pxR, 1)) * 1.1;
-      rotTarget += dRot;
-      rot += dRot;
-      const dt = Math.max(1, now - lastT) / 1000;
-      vel = dRot / dt;
-      lastT = now;
+      rotTarget += (dx / Math.max(pxR, 1)) * 1.1;
       idle = 0;
     } else if (e.pointerType === 'mouse') {
       const k = pick(e.clientX, e.clientY);
@@ -263,12 +288,13 @@ export function createRing({ stage, anchor, mobile = false, reduced = false, onS
       }
       return;
     }
-    // fling with a little inertia, then settle on the nearest resting pose
-    const fling = Math.max(-6, Math.min(6, vel)) * 0.28;
-    rotTarget = Math.round((rot + fling) / STEP) * STEP;
+    // fling: coast on the release speed (friction ≈ 0.3 s), then the spring
+    // lands on the card nearest to where it would have stopped
+    const v = Math.max(-8, Math.min(8, rotV));
+    settle(rot + v * 0.3);
   };
   stage.addEventListener('pointerup', release);
-  stage.addEventListener('pointercancel', () => { dragging = false; rotTarget = Math.round(rot / STEP) * STEP; });
+  stage.addEventListener('pointercancel', () => { if (dragging) { dragging = false; settle(rot + rotV * 0.15); } });
   stage.addEventListener('pointerleave', (e) => {
     if (e.pointerType === 'mouse' && hovered >= 0) { hovered = -1; stage.style.cursor = ''; onSelect?.(null, { hover: true }); }
   });
@@ -288,7 +314,20 @@ export function createRing({ stage, anchor, mobile = false, reduced = false, onS
       idle += dt;
       if (idle > 4.2) { idle = 0; rotTarget += STEP; }
     }
-    if (!dragging) rot = damp(rot, rotTarget, reduced ? 30 : 4.2, dt);
+    if (reduced) { rot = damp(rot, rotTarget, 30, dt); rotV = 0; }
+    else if (dragging) {
+      const prev = rot;
+      rot = damp(rot, rotTarget, 26, dt); // a few ms behind the finger: no stutter from uneven touch events
+      rotV = damp(rotV, (rot - prev) / Math.max(dt, 1e-3), 30, dt);
+    } else {
+      // spring: k 58, damping ratio 0.74 → ~3% overshoot, settles in ~0.7 s
+      const K = 58, C = 2 * 0.74 * Math.sqrt(K);
+      for (let t = Math.min(dt, 0.1); t > 1e-5; t -= 1 / 120) {
+        const h = Math.min(1 / 120, t);
+        rotV += (K * (rotTarget - rot) - C * rotV) * h;
+        rot += rotV * h;
+      }
+    }
 
     // Layout is solved in screen pixels, then lifted to its real depth with
     // the perspective undone: the composition stays exactly like the mock
@@ -329,10 +368,23 @@ export function createRing({ stage, anchor, mobile = false, reduced = false, onS
       // upright) makes the card follow the tilted ring, like the mock
       const as = Math.abs(s);
       const side = Math.max(-1, Math.min(1, co / 0.35));
-      const sh = (mobile ? 0.16 : 0.22) * Math.sign(s) * Math.pow(as, 1.25) * side;
+      const sh = (mobile ? 0.07 : 0.09) * Math.sign(s) * Math.pow(as, 1.25) * side; // real perspective does most of it now
       const sc = cardPx * upp * k2 * (1 - 0.05 * co) * (0.6 + 0.4 * a) * (1 + 0.035 * c.hover);
+      // paper flex: each card's own underdamped spring chases the speed it is
+      // swept across the screen (near side and far side move opposite ways);
+      // slightly different stiffness per card keeps the wobble organic
+      if (reduced) { c.flex = 0; c.flexV = 0; }
+      else {
+        const want = Math.max(-1, Math.min(1, rotV * co * 0.17));
+        const kf = 150 + 9 * k, cf = 2 * 0.4 * Math.sqrt(kf), h = Math.min(dt, 1 / 30);
+        c.flexV += (kf * (want - c.flex) - cf * c.flexV) * h;
+        c.flex += c.flexV * h;
+      }
+      c.u.uBend.value = 0.4 * co;
+      c.u.uFlex.value = c.flex;
+      c.u.uPersp.value = sc * 2.7;
       _p.set(xPx * upp * k2, yPx * upp * k2, z);
-      _q.setFromEuler(_e.set(0, -0.5 * s * as, 0));
+      _q.setFromEuler(_e.set(0, -0.58 * s * as - 0.12 * c.flex, 0));
       _s.set(sc, sc, sc);
       _shear.set(1, 0, 0, 0, sh, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
       c.mesh.matrix.compose(_p, _q, _s).multiply(_shear);

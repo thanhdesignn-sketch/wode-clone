@@ -6,7 +6,7 @@
 import {
   WebGLRenderer, Scene, PerspectiveCamera, Group, Mesh, Color, PlaneGeometry,
   MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, DirectionalLight,
-  HemisphereLight, PMREMGenerator, BufferAttribute, CanvasTexture, Vector3, Matrix4,
+  HemisphereLight, PMREMGenerator, BufferAttribute, Vector3, Matrix4,
   SRGBColorSpace, NeutralToneMapping, DoubleSide, MathUtils,
 } from 'three';
 import { createSunBeam } from './sunbeam.js';
@@ -135,22 +135,6 @@ function patchMaterial(material, uniforms) {
 }
 
 const easeInOutSine = (t) => -(Math.cos(Math.PI * t) - 1) / 2;
-
-function makeShadowTexture() {
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const ctx = c.getContext('2d');
-  const g = ctx.createRadialGradient(64, 64, 0, 64, 64, 63);
-  g.addColorStop(0, 'rgba(40,32,24,0.9)');
-  g.addColorStop(0.35, 'rgba(60,50,40,0.55)');
-  g.addColorStop(0.7, 'rgba(100,88,75,0.18)');
-  g.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 128, 128);
-  const t = new CanvasTexture(c);
-  t.colorSpace = SRGBColorSpace;
-  return t;
-}
 
 export function createRubik(canvas, opts = {}) {
   const reduced = !!opts.reducedMotion;
@@ -284,12 +268,6 @@ export function createRubik(canvas, opts = {}) {
   // ---- Extra layers (e.g. the Work card ring) share this scene/camera -------
   const layers = [];
 
-  // Soft contact shadow — a camera-facing ellipse below the cube
-  const shadowTex = makeShadowTexture();
-  const shadow = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0 }));
-  shadow.renderOrder = -1;
-  scene.add(shadow);
-
   // ---- Layer turns ---------------------------------------------------------
   const AX = { x: new Vector3(1, 0, 0), y: new Vector3(0, 1, 0), z: new Vector3(0, 0, 1) };
   const turn = { active: false, t: 0, dur: 0.95, axis: 'y', dir: 1, pieces: [], pause: 1.6, toggle: false, queue: 0 };
@@ -325,8 +303,8 @@ export function createRubik(canvas, opts = {}) {
 
   // ---- Placement state (screen space in CSS px) -----------------------------
   let W = 1, H = 1, upp = 1; // world units per CSS px at z = 0
-  const cur = { x: 0, y: 0, size: 0, rx: 0.38, ry: 0.68, rz: -0.14, shadow: 0 };
-  const tgt = { x: 0, y: 0, size: 0, rx: 0.38, ry: 0.68, rz: -0.14, shadow: 0, mode: 'alternating' };
+  const cur = { x: 0, y: 0, size: 0, rx: 0.38, ry: 0.68, rz: -0.14 };
+  const tgt = { x: 0, y: 0, size: 0, rx: 0.38, ry: 0.68, rz: -0.14, mode: 'alternating' };
   let first = true;
   const fx = { pop: 1, intro: 0, scrollSpin: 0, tiltX: 0, tiltY: 0, freeze: false, waveFront: null, sweep: 0.6, beam: 1 };
   let yawStep = 0;
@@ -381,7 +359,6 @@ export function createRubik(canvas, opts = {}) {
     cur.rx = damp(cur.rx, tgt.rx, 5, dt);
     cur.ry = damp(cur.ry, tgt.ry, 5, dt);
     cur.rz = damp(cur.rz, tgt.rz, 5, dt);
-    cur.shadow = damp(cur.shadow, tgt.shadow, 6, dt);
 
     const wx = (cur.x - W / 2) * upp;
     const wy = (H / 2 - cur.y) * upp;
@@ -423,15 +400,6 @@ export function createRubik(canvas, opts = {}) {
         if (turn.queue > 0) { turn.queue--; startTurn('tumble', true); }
         else startTurn(mode);
       }
-    }
-
-    // shadow
-    const shOpacity = cur.shadow * fx.intro;
-    shadow.visible = shOpacity > 0.01;
-    if (shadow.visible) {
-      shadow.position.set(wx, wy - sizeW * 0.62, -1.5 * s);
-      shadow.scale.set(sizeW * 0.95, sizeW * 0.2, 1);
-      shadow.material.opacity = shOpacity;
     }
 
     updateTiles(dt);

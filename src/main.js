@@ -3,13 +3,17 @@ import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { ScrollToPlugin } from 'gsap/ScrollToPlugin';
 import { SplitText } from 'gsap/SplitText';
+import { CustomEase } from 'gsap/CustomEase';
 import Lenis from 'lenis';
 import { createFlight, IDS } from './flight.js';
 import { initWork } from './work.js';
 import { initContact } from './contact.js';
 import { createPreloader } from './preloader.js';
+import { createPaging } from './paging.js';
 
-gsap.registerPlugin(ScrollTrigger, ScrollToPlugin, SplitText);
+gsap.registerPlugin(ScrollTrigger, ScrollToPlugin, SplitText, CustomEase);
+// page flips on phones: quick off the mark, long soft landing
+CustomEase.create('page', 'M0,0 C0.3,0.7 0.1,1 1,1');
 ScrollTrigger.config({ ignoreMobileResize: true });
 
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -216,8 +220,14 @@ function textMotion(container) {
     gsap.to('#work .work-head', { x: () => -window.innerWidth * 0.06, opacity: 0.1, ease: 'none', scrollTrigger: out('#work') });
     gsap.to('#why .why-title', { x: () => -window.innerWidth * 0.05, opacity: 0.1, ease: 'none', scrollTrigger: out('#why') });
   } else {
-    $$('#about .about-tag, #about .about-statement, #about .about-desc, #about .about-cta, #work .work-head, #why .why-title').forEach((el) => {
-      gsap.to(el, { y: -44, opacity: 0, ease: 'none', scrollTrigger: { trigger: el, start: 'top 22%', end: 'bottom top', scrub: true } });
+    // only once the section has shown all of itself (its last stop), so
+    // nothing is half-faded while a page is at rest
+    [['#about', '#about .about-tag, #about .about-statement, #about .about-desc, #about .about-cta'],
+      ['#work', '#work .work-head'], ['#why', '#why .why-title']].forEach(([sec, sel]) => {
+      $$(sel).forEach((el, i) => gsap.to(el, {
+        y: -(36 + i * 12), opacity: 0, ease: 'none',
+        scrollTrigger: { trigger: sec, start: 'bottom bottom', end: 'bottom 15%', scrub: true },
+      }));
     });
   }
 }
@@ -337,11 +347,14 @@ mm.add('(max-width: 1023px)', () => {
   textMotion(null);
 
   if (!reduced) mobileScrub();
+  // one swipe = one section (native scrolling stays under reduced motion)
+  const paging = reduced ? null : createPaging({ gsap, ids: IDS, ease: 'page' });
+  state.paged = !!paging && coarse;
 
   flight.refresh();
   const onResize = () => flight.refresh();
   window.addEventListener('resize', onResize);
-  return () => { window.removeEventListener('resize', onResize); };
+  return () => { window.removeEventListener('resize', onResize); paging?.destroy(); state.paged = false; };
 });
 
 function mobileScrub() {
@@ -354,8 +367,9 @@ function mobileScrub() {
   gsap.to('.hero-scroll', { autoAlpha: 0, ease: 'none', scrollTrigger: { ...heroOut, end: '15% top' } });
 
   // WHY — the two word blocks slide in from opposite sides, tied to the scroll
-  gsap.fromTo('.why-top', { xPercent: -16, autoAlpha: 0.35 }, { xPercent: 0, autoAlpha: 1, ease: 'none', scrollTrigger: { trigger: '.why-stack', start: 'top 95%', end: 'top 35%', scrub: 0.5 } });
-  gsap.fromTo('.why-bottom', { xPercent: 16, autoAlpha: 0.35 }, { xPercent: 0, autoAlpha: 1, ease: 'none', scrollTrigger: { trigger: '.why-stack', start: 'top 80%', end: 'center 45%', scrub: 0.5 } });
+  // (both settle exactly when the page comes to rest on WHY)
+  gsap.fromTo('.why-top', { xPercent: -16, autoAlpha: 0.35 }, { xPercent: 0, autoAlpha: 1, ease: 'none', scrollTrigger: { trigger: '#why', start: 'top 90%', end: 'top 8%', scrub: 0.5 } });
+  gsap.fromTo('.why-bottom', { xPercent: 16, autoAlpha: 0.35 }, { xPercent: 0, autoAlpha: 1, ease: 'none', scrollTrigger: { trigger: '#why', start: 'top 75%', end: 'top top', scrub: 0.5 } });
 }
 
 /* ------------------------------------------------------------------------ */
@@ -381,7 +395,7 @@ gsap.ticker.add((time, deltaMs) => {
       whyLines.style.visibility = 'visible';
     } else whyLines.style.visibility = 'hidden';
   } else {
-    out = flight.mobile();
+    out = state.paged ? flight.paged() : flight.mobile();
   }
   state.flightOut = out;
   const scrolled = !state.desktop && window.scrollY > 24;
