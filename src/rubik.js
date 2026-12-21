@@ -88,9 +88,6 @@ function makeCubieGeometry(base, faceColors, faceIds) {
 //  • "breathing light wave": a soft band travelling from the sun corner
 //    (top-right) to bottom-left, in a frame that follows the cube's placement
 //    but NOT its rotation
-//  • a moving glossy streak: the reflection of a long strip light. It lives in
-//    reflection space, so it slides across every tile like a real softbox
-//    reflection as the strip (or the cube) moves.
 const TILE_COUNT = 54;
 function patchMaterial(material, uniforms) {
   material.onBeforeCompile = (shader) => {
@@ -127,8 +124,6 @@ function patchMaterial(material, uniforms) {
       .replace('#include <common>', `#include <common>
         uniform float uFront;
         uniform float uAmp;
-        uniform vec3 uBarN;
-        uniform float uStreak;
         varying float vTile;
         varying vec3 vTileCol;
         varying vec3 vWaveP;`)
@@ -139,17 +134,9 @@ function patchMaterial(material, uniforms) {
         diffuseColor.rgb *= 1.0 + wavePulse;`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         totalEmissiveRadiance += diffuseColor.rgb * wavePulse * 0.6;`)
-      .replace('#include <opaque_fragment>', `
-        {
-          vec3 Vv = normalize(vViewPosition);
-          vec3 Rr = reflect(-Vv, normalize(normal));
-          float dBar = dot(Rr, uBarN);
-          float streak = exp(-dBar * dBar * 90.0) * smoothstep(-0.35, 0.45, Rr.z);
-          outgoingLight += vec3(1.0, 0.95, 0.86) * streak * uStreak * (0.55 + 0.45 * vTile);
-        }
-        #include <opaque_fragment>`);
+;
   };
-  material.customProgramCacheKey = () => 'wode-rubik-v3';
+  material.customProgramCacheKey = () => 'wode-rubik-v4';
 }
 
 const easeInOutSine = (t) => -(Math.cos(Math.PI * t) - 1) / 2;
@@ -208,7 +195,6 @@ export function createRubik(canvas, opts = {}) {
     uFront: { value: -10 }, uAmp: { value: reduced ? 0 : 0.2 },
     uCenter: { value: new Vector3() }, uScale: { value: 1 },
     uTileCol: { value: tileCol },
-    uBarN: { value: new Vector3(0, 0, 1) }, uStreak: { value: 0 },
     uSpread: { value: 0 }, uTime: { value: 0 },
   };
   const wave = uniforms;
@@ -265,21 +251,6 @@ export function createRubik(canvas, opts = {}) {
     }
   }
 
-  // ---- Glossy streak: reflection of a long strip light that sweeps across ----
-  // The strip is a great circle in reflection space containing a fixed
-  // diagonal direction D and a direction Q that slides left↔right.
-  const STRIP_D = new Vector3(-0.55, 1, 0.1).normalize();
-  const stripQ = new Vector3();
-  const streak = { cur: 0.6, amp: 0 };
-  function updateStreak(dt) {
-    const target = fx.sweep + (reduced ? 0 : Math.sin(time * 0.55) * 0.22);
-    streak.cur = damp(streak.cur, target, reduced ? 20 : 3.2, dt);
-    stripQ.set(streak.cur, 0.18, 1).normalize();
-    uniforms.uBarN.value.crossVectors(STRIP_D, stripQ).normalize();
-    streak.amp = damp(streak.amp, fx.intro > 0.5 ? 0.85 : 0, 2, dt);
-    uniforms.uStreak.value = streak.amp * (tier === 'high' ? 1 : 0.8);
-  }
-
   // ---- Extra layers (e.g. the Work card ring) share this scene/camera -------
   const layers = [];
 
@@ -321,7 +292,7 @@ export function createRubik(canvas, opts = {}) {
   const cur = { x: 0, y: 0, size: 0, rx: 0.38, ry: 0.68, rz: -0.14, spread: 0 };
   const tgt = { x: 0, y: 0, size: 0, rx: 0.38, ry: 0.68, rz: -0.14, mode: 'alternating' };
   let first = true;
-  const fx = { pop: 1, intro: 0, open: 0, scrollSpin: 0, scrollSpinX: 0, bank: 0, tiltX: 0, tiltY: 0, freeze: false, waveFront: null, sweep: 0.6 };
+  const fx = { pop: 1, intro: 0, open: 0, scrollSpin: 0, scrollSpinX: 0, bank: 0, tiltX: 0, tiltY: 0, freeze: false, waveFront: null };
   let yawStep = 0;
 
   function resize() {
@@ -423,7 +394,6 @@ export function createRubik(canvas, opts = {}) {
     }
 
     updateTiles(dt);
-    updateStreak(dt);
     for (const layer of layers) layer.update({ dt, time, upp, W, H, camera, cube: { x: cur.x, y: cur.y, size: cur.size } });
 
     watchPerf(dt);

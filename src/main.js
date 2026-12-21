@@ -429,12 +429,6 @@ gsap.ticker.add((time, deltaMs) => {
     const tilt = state.tilt;
     rb.fx.tiltX = damp(rb.fx.tiltX, tilt ? tilt.x : 0, 3, dt);
     rb.fx.tiltY = damp(rb.fx.tiltY, tilt ? tilt.y : 0, 3, dt);
-    // glossy streak position: follows the pointer on desktop, the scroll on phones
-    if (state.desktop) rb.fx.sweep = tilt?.px != null ? (tilt.px - 0.5) * 2.6 : 0.6;
-    else {
-      const ph = window.scrollY / (window.innerHeight * 1.1);
-      rb.fx.sweep = (1 - 2 * Math.abs((ph % 2) - 1)) * 1.3;
-    }
     rb.update(dt);
   }
 });
