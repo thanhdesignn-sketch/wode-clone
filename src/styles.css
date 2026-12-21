@@ -313,11 +313,22 @@ a { color: inherit; }
 .action-btn.is-loading { background: var(--orange-deep); border-color: transparent; color: #fff; justify-content: center; }
 .action-btn.is-success { background: #10b981; border-color: transparent; color: #fff; justify-content: center; }
 .action-btn.is-loading svg, .action-btn.is-success svg { display: none; }
-/* very narrow phones (iPhone SE class): labels no longer fit three across */
+/* very narrow phones (iPhone SE class): the services become compact chips,
+   three per row, and the two buttons stay side by side (labels may wrap) */
 @media (max-width: 359px) {
-  .checks { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .form-actions { flex-direction: column; }
-  .form-actions .action-btn { flex: none; }
+  .checks { gap: 6px; }
+  .check { display: flex; gap: 0; min-height: 0; }
+  .check .box { display: none; }
+  .check > span:last-child {
+    flex: 1; display: flex; align-items: center; justify-content: center; min-height: 34px; padding: 4px;
+    border-radius: 999px; border: 1.5px solid #8d827366; background: #ffffff59; font-size: .74rem;
+    transition: background-color .2s, border-color .2s, color .2s;
+  }
+  .check input:checked ~ span:last-child { background: var(--orange-text); border-color: var(--orange-text); color: #fff; }
+  .check input:focus-visible ~ span:last-child { outline: 2px solid var(--orange); outline-offset: 2px; }
+  .form-actions { gap: 8px; }
+  .action-btn { white-space: normal; line-height: 1.2; padding: 8px 12px; font-size: .82rem; }
+  .action-btn svg { display: none; }
 }
 
 .connect { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
@@ -351,6 +362,39 @@ a { color: inherit; }
   .anchor-home { left: 51.7%; top: 60%; width: 40svh; height: 40svh; }
   .anchor-about, .anchor-contact, .anchor-work { width: 40svh; height: 40svh; }
   .anchor-why-m { width: 44svh; height: 44svh; }
+}
+
+/* ---------- Phones & tablets, portrait: every section fits one screen ----------
+   One swipe = one section, so nothing may run past the bottom edge: spacing,
+   type and the cube slots scale with the screen height (svh). */
+@media (max-width: 1023px) and (orientation: portrait) {
+  .panel { padding: calc(var(--header-h) + var(--safe-t) + 4px) var(--pad-x) calc(14px + var(--safe-b)); }
+  /* About: smaller cube, tighter copy on short screens */
+  .anchor-about { width: min(52vw, 25svh, 300px); height: min(52vw, 25svh, 300px); }
+  .about-grid { gap: clamp(4px, 1svh, 8px); }
+  .about-copy { gap: clamp(7px, 1.6svh, 14px); }
+  .about-logo { height: clamp(1.9rem, 5.4svh, 2.7rem); }
+  .about-heading { font-size: clamp(.9rem, 2.3svh, 1.04rem); line-height: 1.35; }
+  .about-desc { margin: 0; font-size: clamp(.82rem, 2.1svh, .95rem); line-height: 1.5; }
+  .about-cta { margin-top: 0; min-height: 44px; padding: 9px 20px; }
+  /* Work: the caption floats over the bottom of the ring instead of taking a row */
+  .work { gap: clamp(6px, 1.4svh, 14px); }
+  .work-stage.is-ring { height: min(60svh, 124vw); min-height: 0; }
+  .work-foot { position: relative; z-index: 22; } /* above the cards' canvas */
+  .work-stage.is-ring .anchor-work { top: 46%; }
+  .ring-caption { position: absolute; left: 50%; bottom: calc(100% + 10px); translate: -50% 0; width: max-content; z-index: 22; }
+  /* Contact: the cube sits top-right, level with the tabs */
+  .contact { padding-bottom: calc(14px + var(--safe-b)); }
+  .contact-grid { position: relative; gap: 0; }
+  .anchor-contact { --s: clamp(50px, 9svh, 76px); position: absolute; top: calc(var(--s) * -0.38); right: -6px; width: var(--s); height: var(--s); margin: 0; z-index: 2; }
+  .contact-tabs { margin-bottom: clamp(10px, 1.8svh, 16px); padding-right: calc(clamp(50px, 9svh, 76px) + 2px); gap: 10px; white-space: nowrap; }
+  .contact-tab, .contact-sep { font-size: clamp(.9rem, 2.6svh, 1.3rem); }
+  .contact-form { gap: clamp(7px, 1.4svh, 12px); }
+  .field { padding-block: clamp(9px, 1.7svh, 13px); }
+  .field-area { height: clamp(52px, 13svh, 108px); }
+  .check { min-height: 34px; }
+  .action-btn { min-height: 46px; }
+  .mobile-foot { margin-top: clamp(8px, 2svh, 22px); }
 }
 
 /* ---------- Tablet portrait ---------- */
@@ -525,6 +569,13 @@ html .preloader { background: transparent; } /* the inline first-paint colour ha
   box-shadow: inset 0 -3px 6px #9a4a0a2b, inset 0 2px 2px #ffffff8c, 0 12px 20px -12px #7a3a0a80;
   backface-visibility: hidden; -webkit-backface-visibility: hidden;
 }
+/* ghost mode: a faint outline holds the spot until the 3D cube takes over */
+.preloader.is-ghost .pl-face i {
+  background: #ffffff38; box-shadow: inset 0 0 0 1.5px #a8582a3d;
+  animation: pl-ghost 1.6s ease-in-out calc(var(--d, 0) * .14s) infinite;
+}
+@keyframes pl-ghost { 0%, 100% { opacity: .45; } 50% { opacity: .9; } }
+html.pl-3d .rubik-layer { z-index: 91; } /* the 3D cube draws above the preloader */
 .pl-meta { position: relative; display: flex; align-items: center; gap: 14px; font-family: var(--font); color: var(--ink); }
 .pl-count { min-width: 3.4ch; text-align: right; font-size: clamp(28px, 7vw, 36px); font-weight: 700; line-height: 1; letter-spacing: -.02em; color: var(--orange-deep); font-variant-numeric: tabular-nums; }
 .pl-count small { margin-left: 2px; font-size: .5em; color: var(--muted); }

@@ -97,7 +97,8 @@ function patchMaterial(material, uniforms) {
         attribute float aTile;
         attribute float aTileId;
         attribute vec2 aRnd;
-        uniform float uSpread, uTime;
+        uniform float uSpread, uTime, uBreath, uBeatT, uBeatP, uBeatA;
+        float lobe(float x, float rise, float fall) { float w = x < 0.0 ? rise : fall; return exp(-(x * x) / (w * w)); }
         uniform vec3 uTileCol[${TILE_COUNT}];
         uniform vec3 uCenter;
         uniform float uScale;
@@ -105,17 +106,28 @@ function patchMaterial(material, uniforms) {
         varying vec3 vTileCol;
         varying vec3 vWaveP;`)
       .replace('#include <project_vertex>', `#include <project_vertex>
-        // exploded view: each cubie slides out along its own direction from
-        // the cube centre by a random amount, pulsing on its own phase
-        if (uSpread > 0.0005) {
+        // Per-piece motion, all along the piece's own direction from the cube
+        // centre (world space) plus a swell around its own centre:
+        //  • breathing at rest: each piece swells ±6% and drifts out a touch on
+        //    its own 3 s phase (gaps open as it swells, so pieces never touch)
+        //  • heartbeat (preloader): lub-dub travelling out from the centre piece
+        //  • exploded view while travelling: random amount, quicker pulse
+        {
           vec3 dirW = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz - uCenter;
           float len = length(dirW);
-          if (len > 1e-4) {
-            float beat = 0.68 + 0.32 * sin(uTime * 6.2 + aRnd.y * 6.2832);
-            vec3 offW = dirW / len * uSpread * uScale * aRnd.x * beat;
-            mvPosition.xyz += (viewMatrix * vec4(offW, 0.0)).xyz;
-            gl_Position = projectionMatrix * mvPosition;
-          }
+          float sc = max(uScale, 1e-4);
+          vec3 nW = len > 1e-4 * sc ? dirW / len : vec3(0.0);
+          float ph = aRnd.y * 6.2832;
+          float br = sin(uTime * 2.0944 + ph) * uBreath;
+          float bt = uBeatT - (len / sc) * 0.075;
+          bt += bt < 0.0 ? uBeatP : 0.0;
+          float hb = (lobe(bt - 0.1, 0.045, 0.11) + 0.58 * lobe(bt - 0.34, 0.045, 0.12)) * uBeatA;
+          float ex = uSpread * aRnd.x * (0.68 + 0.32 * sin(uTime * 6.2 + ph));
+          float push = ex + uBreath * 0.05 + 0.035 * br + 0.3 * hb;
+          float grow = 1.0 + 0.06 * br + 0.12 * hb;
+          vec4 mvC = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+          mvPosition.xyz = mvC.xyz + (mvPosition.xyz - mvC.xyz) * grow + (viewMatrix * vec4(nW * push * sc, 0.0)).xyz;
+          gl_Position = projectionMatrix * mvPosition;
         }
         vWaveP = ((modelMatrix * vec4(transformed, 1.0)).xyz - uCenter) / max(uScale, 1e-4);
         vTile = aTile;
@@ -136,7 +148,7 @@ function patchMaterial(material, uniforms) {
         totalEmissiveRadiance += diffuseColor.rgb * wavePulse * 0.6;`)
 ;
   };
-  material.customProgramCacheKey = () => 'wode-rubik-v4';
+  material.customProgramCacheKey = () => 'wode-rubik-v5';
 }
 
 const easeInOutSine = (t) => -(Math.cos(Math.PI * t) - 1) / 2;
@@ -195,7 +207,7 @@ export function createRubik(canvas, opts = {}) {
     uFront: { value: -10 }, uAmp: { value: reduced ? 0 : 0.2 },
     uCenter: { value: new Vector3() }, uScale: { value: 1 },
     uTileCol: { value: tileCol },
-    uSpread: { value: 0 }, uTime: { value: 0 },
+    uSpread: { value: 0 }, uTime: { value: 0 }, uBreath: { value: 0 }, uBeatT: { value: 0 }, uBeatP: { value: 1 }, uBeatA: { value: 0 },
   };
   const wave = uniforms;
   patchMaterial(material, uniforms);
@@ -292,7 +304,9 @@ export function createRubik(canvas, opts = {}) {
   const cur = { x: 0, y: 0, size: 0, rx: 0.38, ry: 0.68, rz: -0.14, spread: 0 };
   const tgt = { x: 0, y: 0, size: 0, rx: 0.38, ry: 0.68, rz: -0.14, mode: 'alternating' };
   let first = true;
-  const fx = { pop: 1, intro: 0, open: 0, scrollSpin: 0, scrollSpinX: 0, bank: 0, tiltX: 0, tiltY: 0, freeze: false, waveFront: null };
+  // noTurns: no layer twists (the preloader's heartbeat); solo: draw the cube
+  // alone (other layers, like the work cards, stay hidden)
+  const fx = { pop: 1, intro: 0, open: 0, breath: 1, beat: null, noTurns: false, solo: false, scrollSpin: 0, scrollSpinX: 0, bank: 0, tiltX: 0, tiltY: 0, freeze: false, waveFront: null };
   let yawStep = 0;
 
   function resize() {
@@ -350,6 +364,10 @@ export function createRubik(canvas, opts = {}) {
     cur.spread = damp(cur.spread, want, want > cur.spread ? 9 : 3.6, dt);
     uniforms.uSpread.value = (cur.spread + (reduced ? 0 : fx.open)) * 0.34; // fx.open: the hand-over from the preloader
     uniforms.uTime.value = time;
+    uniforms.uBreath.value = reduced ? 0 : fx.breath;
+    // fx.beat = { t, period, amp }: the preloader drives the heartbeat
+    uniforms.uBeatA.value = reduced || !fx.beat ? 0 : fx.beat.amp;
+    if (fx.beat) { uniforms.uBeatT.value = fx.beat.t; uniforms.uBeatP.value = fx.beat.period; }
 
     const wx = (cur.x - W / 2) * upp;
     const wy = (H / 2 - cur.y) * upp;
@@ -385,6 +403,8 @@ export function createRubik(canvas, opts = {}) {
       turn.t += dt / turn.dur;
       if (turn.t >= 1) endTurn();
       else pivot.setRotationFromAxisAngle(AX[turn.axis], turn.dir * easeBackOut(turn.t) * Math.PI / 2);
+    } else if (fx.noTurns) {
+      turn.pause = Math.max(turn.pause, 0.9); // first twist a beat after it lifts
     } else {
       turn.pause -= dt;
       if (turn.pause <= 0) {
@@ -394,7 +414,10 @@ export function createRubik(canvas, opts = {}) {
     }
 
     updateTiles(dt);
-    for (const layer of layers) layer.update({ dt, time, upp, W, H, camera, cube: { x: cur.x, y: cur.y, size: cur.size } });
+    for (const layer of layers) {
+      if (fx.solo) { if (layer.object) layer.object.visible = false; continue; }
+      layer.update({ dt, time, upp, W, H, camera, cube: { x: cur.x, y: cur.y, size: cur.size } });
+    }
 
     watchPerf(dt);
     renderer.render(scene, camera);

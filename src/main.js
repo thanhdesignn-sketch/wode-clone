@@ -28,7 +28,10 @@ const state = {
   flightOut: null,
 };
 const flight = createFlight();
-const loader = createPreloader({ gsap, reduced });
+const hasGL = webglOK();
+// with WebGL the preloader shows a faint outline until the real 3D cube can take
+// its place; without it (or with reduced motion) the flat 2D face carries it
+const loader = createPreloader({ gsap, reduced, ghost: hasGL && !reduced });
 // Test hook for the local dev server only; stripped from production builds.
 if (import.meta.env.DEV && new URLSearchParams(location.search).has('debug')) window.__wode = state;
 
@@ -379,6 +382,7 @@ const damp = (a, b, l, dt) => a + (b - a) * (1 - Math.exp(-l * dt));
 const smooth01 = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
 
 const rubikLayer = $('.rubik-layer');
+const FACE_CUBE = 1.12; // preloader: cube size × the ghost outline's width
 const headerEl = $('.site-header');
 const headerBox = { h: headerEl.offsetHeight };
 new ResizeObserver(() => { headerBox.h = headerEl.offsetHeight; }).observe(headerEl);
@@ -402,13 +406,22 @@ gsap.ticker.add((time, deltaMs) => {
   } else {
     out = state.paged ? flight.paged() : flight.mobile();
   }
+  // preloader: the cube sits on the ghost outline, then blooms and blends (k)
+  // into the slot the flight gives it, so the hand-over lands exactly there
+  const pre = state.preload;
+  if (pre) {
+    pre.slot = out.size;
+    if (pre.follow) { const b = loader.faceBox(); pre.x = b.x; pre.y = b.y; pre.size = b.w * FACE_CUBE; }
+    const k = pre.k, mix = (a, b) => a + (b - a) * k;
+    out = { ...out, x: mix(pre.x, out.x), y: mix(pre.y, out.y), size: mix(pre.size, out.size), swoop: 0, bank: 0, exact: true };
+  }
   state.flightOut = out;
   const scrolled = !state.desktop && window.scrollY > 24;
   if (scrolled !== state.scrolled) { state.scrolled = scrolled; document.body.classList.toggle('is-scrolled', scrolled); }
   // on phones the header bar (z60) would wash out a cube that rises into it
   // (the docked mini cube, or a flight passing the top): lift the canvas above
   // it while they overlap. The switch happens at the bar's transparent fringe.
-  if (!state.desktop) {
+  if (!state.desktop && !pre) {
     const top = out.y - out.size * 0.5, edge = headerBox.h + 28;
     const over = state.layerOver ? top < edge + 10 : top < edge;
     if (over !== state.layerOver) { state.layerOver = over; rubikLayer.classList.toggle('is-over', over); }
@@ -429,6 +442,7 @@ gsap.ticker.add((time, deltaMs) => {
     const tilt = state.tilt;
     rb.fx.tiltX = damp(rb.fx.tiltX, tilt ? tilt.x : 0, 3, dt);
     rb.fx.tiltY = damp(rb.fx.tiltY, tilt ? tilt.y : 0, 3, dt);
+    if (pre) rb.fx.open = pre.open;
     rb.update(dt);
   }
 });
@@ -450,20 +464,31 @@ function pickTier() {
 }
 
 async function bootRubik() {
-  if (!webglOK()) return;
+  if (!hasGL) return;
   const [{ createRubik }, { createRing }] = await Promise.all([import('./rubik.js'), import('./ring.js')]);
   loader?.mark('modules');
   const canvas = $('#rubik-canvas');
   const rb = createRubik(canvas, { reducedMotion: reduced, mobile: !state.desktop, tier: pickTier() });
   state.rubik = rb;
+  if (loader?.ghost) rb.fx.noTurns = true; // the preloader's cube beats, it doesn't twist
   new ResizeObserver(() => rb.resize()).observe(canvas);
   const ring = createRing({ stage: $('.work-stage'), anchor: $('.anchor-work'), mobile: !state.desktop, reduced, onSelect: work.onSelect });
   rb.addLayer(ring);
   work.attachRing(ring);
   state.ring = ring;
   await rb.warm();
+  holdIn3D(rb);
   loader?.mark('warm');
   return rb;
+}
+// ghost preloader: the warmed-up cube takes the faint outline's place and
+// beats with the preloader's clock (its pieces burst out from the centre)
+function holdIn3D(rb) {
+  if (!loader?.ghost || !loader.adopt()) { rb.fx.noTurns = false; return; }
+  state.preload = { x: 0, y: 0, size: 0, open: 0, k: 0, follow: true };
+  rb.fx.solo = true;
+  rb.fx.beat = loader.pulse;
+  gsap.fromTo(rb.fx, { intro: 0 }, { intro: 1, duration: 0.8, ease: 'back.out(1.5)' });
 }
 function revealRubik() {
   const rb = state.rubik;
@@ -478,9 +503,10 @@ function revealRubik() {
 const work = initWork({ gsap, reduced, onLayout: () => ScrollTrigger.refresh() });
 initContact({ gsap, reduced });
 
-// Boot: the 3D modules load while the preloader counts; when it reaches 100%
-// its flat Rubik flies into the cube's slot, the 3D cube pops in on the same
-// spot and the hero copy rises.
+// Boot: the 3D modules load while the preloader counts. With WebGL the warmed-up
+// cube replaces the faint outline and beats; at 100% it blooms and flies into
+// its hero slot. Without it the flat face flies there and the cube pops in.
+// Either way the hero copy rises as it lands.
 let introTl = null;
 const hashIdx = IDS.indexOf(location.hash.slice(1)); // deep links (#work etc.)
 const booted = bootRubik().catch((err) => { console.warn('Rubik disabled:', err); return null; });
@@ -489,8 +515,34 @@ function enter() {
   if (hashIdx > 0) goTo(hashIdx, true);
   const startIntro = () => { introTl = intro(); };
   if (!loader) { startIntro(); booted.then(revealRubik); return; }
+  if (!state.preload) { // the 3D cube never made it in: the flat face exits instead
+    loader.unghost();
+    if (state.rubik) state.rubik.fx.noTurns = false;
+  }
   // two frames so the deep-linked panel has been laid out before measuring
   requestAnimationFrame(() => requestAnimationFrame(() => {
+    const pre = state.preload, rb = state.rubik;
+    if (pre && rb) {
+      pre.follow = false;
+      // bloom a little bigger than the slot it lands in (phones: its hero
+      // slot is already big), but never wider than the screen
+      const short = Math.min(innerWidth, innerHeight);
+      const bloom = Math.min(Math.max(short * 0.5, (pre.slot || 0) * 1.12), innerWidth * 0.66);
+      loader.exit({
+        place: pre,
+        bloom,
+        onStart: () => gsap.delayedCall(0.8, startIntro), // the hero copy rises as the cube flies in
+        onBloom: () => rb.nudgeYaw(-2), // half a turn as it opens…
+        onGather: () => { rb.fx.solo = false; rb.nudgeYaw(-2); }, // …and another on the way home
+        onDone: () => {
+          state.preload = null;
+          Object.assign(rb.fx, { beat: null, open: 0, noTurns: false, solo: false });
+          state.lenis?.start();
+          ScrollTrigger.refresh();
+        },
+      });
+      return;
+    }
     loader.exit({
       target: flight.anchors[Math.max(0, hashIdx)],
       onStart: () => gsap.delayedCall(reduced ? 0 : 0.7, startIntro), // the hero copy rises as the tiles gather
