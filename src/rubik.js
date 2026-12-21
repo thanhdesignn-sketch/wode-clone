@@ -9,7 +9,6 @@ import {
   HemisphereLight, PMREMGenerator, BufferAttribute, Vector3, Matrix4,
   SRGBColorSpace, NeutralToneMapping, DoubleSide, MathUtils,
 } from 'three';
-import { createSunBeam } from './sunbeam.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 const TILE_COLORS = ['#ffb62f', '#f98822', '#f7cb95'];
@@ -75,6 +74,11 @@ function makeCubieGeometry(base, faceColors, faceIds) {
   g.setAttribute('color', new BufferAttribute(colors, 3));
   g.setAttribute('aTile', new BufferAttribute(tile, 1));
   g.setAttribute('aTileId', new BufferAttribute(ids, 1));
+  // one random (amount, phase) per cubie for the exploded-view pulse
+  const amt = 0.45 + Math.random() * 0.55, ph = Math.random();
+  const rnd = new Float32Array(count * 2);
+  for (let i = 0; i < count; i++) { rnd[i * 2] = amt; rnd[i * 2 + 1] = ph; }
+  g.setAttribute('aRnd', new BufferAttribute(rnd, 2));
   g.clearGroups();
   return g;
 }
@@ -95,6 +99,8 @@ function patchMaterial(material, uniforms) {
       .replace('#include <common>', `#include <common>
         attribute float aTile;
         attribute float aTileId;
+        attribute vec2 aRnd;
+        uniform float uSpread, uTime;
         uniform vec3 uTileCol[${TILE_COUNT}];
         uniform vec3 uCenter;
         uniform float uScale;
@@ -102,6 +108,18 @@ function patchMaterial(material, uniforms) {
         varying vec3 vTileCol;
         varying vec3 vWaveP;`)
       .replace('#include <project_vertex>', `#include <project_vertex>
+        // exploded view: each cubie slides out along its own direction from
+        // the cube centre by a random amount, pulsing on its own phase
+        if (uSpread > 0.0005) {
+          vec3 dirW = (modelMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz - uCenter;
+          float len = length(dirW);
+          if (len > 1e-4) {
+            float beat = 0.68 + 0.32 * sin(uTime * 6.2 + aRnd.y * 6.2832);
+            vec3 offW = dirW / len * uSpread * uScale * aRnd.x * beat;
+            mvPosition.xyz += (viewMatrix * vec4(offW, 0.0)).xyz;
+            gl_Position = projectionMatrix * mvPosition;
+          }
+        }
         vWaveP = ((modelMatrix * vec4(transformed, 1.0)).xyz - uCenter) / max(uScale, 1e-4);
         vTile = aTile;
         vTileCol = uTileCol[int(aTileId + 0.5)];`);
@@ -131,7 +149,7 @@ function patchMaterial(material, uniforms) {
         }
         #include <opaque_fragment>`);
   };
-  material.customProgramCacheKey = () => 'wode-rubik-v2';
+  material.customProgramCacheKey = () => 'wode-rubik-v3';
 }
 
 const easeInOutSine = (t) => -(Math.cos(Math.PI * t) - 1) / 2;
@@ -191,6 +209,7 @@ export function createRubik(canvas, opts = {}) {
     uCenter: { value: new Vector3() }, uScale: { value: 1 },
     uTileCol: { value: tileCol },
     uBarN: { value: new Vector3(0, 0, 1) }, uStreak: { value: 0 },
+    uSpread: { value: 0 }, uTime: { value: 0 },
   };
   const wave = uniforms;
   patchMaterial(material, uniforms);
@@ -261,10 +280,6 @@ export function createRubik(canvas, opts = {}) {
     uniforms.uStreak.value = streak.amp * (tier === 'high' ? 1 : 0.8);
   }
 
-  // ---- Sun beam from the window (top-right) onto the cube, with dust --------
-  const beam = createSunBeam({ dust: tier === 'high' ? (isMobile ? 34 : 70) : 0, reduced });
-  scene.add(beam.object);
-
   // ---- Extra layers (e.g. the Work card ring) share this scene/camera -------
   const layers = [];
 
@@ -303,10 +318,10 @@ export function createRubik(canvas, opts = {}) {
 
   // ---- Placement state (screen space in CSS px) -----------------------------
   let W = 1, H = 1, upp = 1; // world units per CSS px at z = 0
-  const cur = { x: 0, y: 0, size: 0, rx: 0.38, ry: 0.68, rz: -0.14 };
+  const cur = { x: 0, y: 0, size: 0, rx: 0.38, ry: 0.68, rz: -0.14, spread: 0 };
   const tgt = { x: 0, y: 0, size: 0, rx: 0.38, ry: 0.68, rz: -0.14, mode: 'alternating' };
   let first = true;
-  const fx = { pop: 1, intro: 0, scrollSpin: 0, tiltX: 0, tiltY: 0, freeze: false, waveFront: null, sweep: 0.6, beam: 1 };
+  const fx = { pop: 1, intro: 0, open: 0, scrollSpin: 0, scrollSpinX: 0, bank: 0, tiltX: 0, tiltY: 0, freeze: false, waveFront: null, sweep: 0.6 };
   let yawStep = 0;
 
   function resize() {
@@ -359,6 +374,11 @@ export function createRubik(canvas, opts = {}) {
     cur.rx = damp(cur.rx, tgt.rx, 5, dt);
     cur.ry = damp(cur.ry, tgt.ry, 5, dt);
     cur.rz = damp(cur.rz, tgt.rz, 5, dt);
+    // exploded view while travelling: quick to open, soft to close on arrival
+    const want = reduced ? 0 : Math.min(1, tgt.swoop || 0);
+    cur.spread = damp(cur.spread, want, want > cur.spread ? 9 : 3.6, dt);
+    uniforms.uSpread.value = (cur.spread + (reduced ? 0 : fx.open)) * 0.34; // fx.open: the hand-over from the preloader
+    uniforms.uTime.value = time;
 
     const wx = (cur.x - W / 2) * upp;
     const wy = (H / 2 - cur.y) * upp;
@@ -372,7 +392,7 @@ export function createRubik(canvas, opts = {}) {
     root.scale.setScalar(Math.max(s, 0.0001));
     wave.uCenter.value.set(wx, wy, 0);
     wave.uScale.value = s;
-    root.rotation.set(cur.rx + fx.tiltX, cur.ry + fx.tiltY + fx.scrollSpin, cur.rz);
+    root.rotation.set(cur.rx + fx.tiltX + fx.scrollSpinX, cur.ry + fx.tiltY + fx.scrollSpin, cur.rz + fx.bank);
     root.visible = s > 0.002;
 
     // idle motion
@@ -404,11 +424,6 @@ export function createRubik(canvas, opts = {}) {
 
     updateTiles(dt);
     updateStreak(dt);
-    beam.update({
-      dt, time, upp, W, H, camZ: CAM_Z, dpr,
-      x: wx, y: wy, size: sizeW * fx.pop * Math.min(1, fx.intro), visible: root.visible,
-      strength: Math.min(1, fx.intro) * fx.beam,
-    });
     for (const layer of layers) layer.update({ dt, time, upp, W, H, camera, cube: { x: cur.x, y: cur.y, size: cur.size } });
 
     watchPerf(dt);

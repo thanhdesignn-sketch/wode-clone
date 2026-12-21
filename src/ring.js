@@ -1,7 +1,9 @@
 // WORK ring — project cards on a tilted, curved carousel around the Rubik.
 // The cards live in the cube's own WebGL scene, so depth does the layering:
-// front cards pass in front of the cube, back cards sit behind it (softly
-// blurred and washed toward the wall colour, like a shallow depth of field).
+// front cards pass in front of the cube, back cards sit behind it. Like a
+// real cylinder seen from slightly above: the near half faces out (convex),
+// the far half shows its inner face (concave), the sides turn edge-on, and
+// the far cards stay sharp, only smaller with depth and a touch of haze.
 import {
   Group, Mesh, PlaneGeometry, MeshBasicMaterial, TextureLoader, CanvasTexture,
   SRGBColorSpace, Raycaster, Vector2, DoubleSide, Color, Matrix4, Quaternion, Vector3, Euler,
@@ -335,15 +337,18 @@ export function createRing({ stage, anchor, mobile = false, reduced = false, onS
     const cx = ar.left + ar.width / 2, cy = ar.top + ar.height / 2;
     const P = Math.max(cube.size, ar.width); // cube box in px
     const camZ = camera.position.z;
-    let cardPx, Rx, off, drop, zd;
+    // dropF/dropB: how far the near/far half sits below/above the cube (the
+    // ring is seen from above, the far half rises so it peeks over the cube);
+    // roll: the whole ring leans, left side low, right side high
+    let cardPx, Rx, off, dropF, dropB, zd, roll;
     if (mobile) {
       cardPx = Math.min(sr.width * 0.58, P * 1.5);
       Rx = sr.width * 0.74;
-      off = P * 0.2; drop = P * 0.56; zd = P * 0.64;
+      off = P * 0.2; dropF = P * 0.56; dropB = P * 0.86; zd = P * 0.64; roll = 0.07;
     } else {
       cardPx = Math.min(P * 0.84, W * 0.235);
-      Rx = Math.min(P * 1.22, W * 0.36);
-      off = P * 0.15; drop = P * 0.27; zd = P * 0.64;
+      Rx = Math.min(P * 1.12, W * 0.33);
+      off = P * 0.12; dropF = P * 0.2; dropB = P * 0.6; zd = P * 0.64; roll = 0.11;
     }
     pxR = Rx;
     object.position.set(0, 0, 0);
@@ -360,16 +365,23 @@ export function createRing({ stage, anchor, mobile = false, reduced = false, onS
       c.mesh.visible = a > 0.01;
       const grow = 0.7 + 0.3 * a;
       // spread the sides a little wider than a true ellipse (like the mock)
-      const xPx = (cx - W / 2) + Rx * s * (1 + 0.3 * s * s) * grow;
-      const yPx = (H / 2 - cy) - (off + drop * co) * grow + cardPx * 0.05 * c.hover;
+      const drop = co > 0 ? dropF : dropB;
+      // and a hint of real perspective: the far half draws in toward the
+      // middle, so near and far cards on the same side don't stack up
+      const xPx = (cx - W / 2) + Rx * s * (1 + 0.3 * s * s) / (1 - 0.2 * co) * grow;
+      const yPx = (H / 2 - cy) - (off + drop * co - roll * Rx * s) * grow
+        + cardPx * (0.04 * Math.sin(k * 2.39 + 1) + 0.05 * c.hover); // a little height jitter per card
       const z = zd * co * grow * upp;
       const k2 = (camZ - z) / camZ; // undo perspective at this depth
-      // outer edge leans toward the viewer; a vertical shear (edges stay
-      // upright) makes the card follow the tilted ring, like the mock
-      const as = Math.abs(s);
-      const side = Math.max(-1, Math.min(1, co / 0.35));
-      const sh = (mobile ? 0.07 : 0.09) * Math.sign(s) * Math.pow(as, 1.25) * side; // real perspective does most of it now
-      const sc = cardPx * upp * k2 * (1 - 0.05 * co) * (0.6 + 0.4 * a) * (1 + 0.035 * c.hover);
+      // turn: tangent to the ring. Near half faces out, far half shows its
+      // inner face; both meet edge-on at the sides, so the swap never shows.
+      const yaw = Math.atan(s / (Math.abs(co) < 1e-4 ? 1e-4 : co));
+      // a vertical shear (edges stay upright) lets the card follow the slope
+      // of the tilted ring on screen
+      const slope = (drop * s + roll * Rx * co) / (Rx * (1 + 0.9 * s * s));
+      const sh = Math.max(-0.3, Math.min(0.3, 0.55 * Math.sign(co) * slope));
+      const depthS = 0.52 + 0.48 * (co + 1) * 0.5; // far cards about half size
+      const sc = cardPx * upp * k2 * depthS * (0.6 + 0.4 * a) * (1 + 0.035 * c.hover);
       // paper flex: each card's own underdamped spring chases the speed it is
       // swept across the screen (near side and far side move opposite ways);
       // slightly different stiffness per card keeps the wobble organic
@@ -380,19 +392,20 @@ export function createRing({ stage, anchor, mobile = false, reduced = false, onS
         c.flexV += (kf * (want - c.flex) - cf * c.flexV) * h;
         c.flex += c.flexV * h;
       }
-      c.u.uBend.value = 0.4 * co;
+      // constant curvature, like a sheet on a cylinder: convex outside, concave inside
+      c.u.uBend.value = 0.42 * Math.max(-1, Math.min(1, co / 0.2));
       c.u.uFlex.value = c.flex;
       c.u.uPersp.value = sc * 2.7;
       _p.set(xPx * upp * k2, yPx * upp * k2, z);
-      _q.setFromEuler(_e.set(0, -0.58 * s * as - 0.12 * c.flex, 0));
+      _q.setFromEuler(_e.set(0, yaw - 0.12 * c.flex, 0));
       _s.set(sc, sc, sc);
       _shear.set(1, 0, 0, 0, sh, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
       c.mesh.matrix.compose(_p, _q, _s).multiply(_shear);
-      const back = smoothstep(0.3, -0.55, co);
-      c.u.uBlur.value = back;
-      c.u.uFade.value = back * 0.42;
+      const back = smoothstep(0.3, -0.8, co);
+      c.u.uBlur.value = back * 0.1;   // far cards stay sharp: depth comes from size and haze
+      c.u.uFade.value = back * 0.2;
       c.u.uHover.value = c.hover;
-      c.mesh.material.opacity = a * (1 - back * 0.12);
+      c.mesh.material.opacity = a;
     });
   }
 

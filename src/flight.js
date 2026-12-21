@@ -1,11 +1,9 @@
 // Where should the Rubik be right now?
 // Desktop: scrubbed by the horizontal progress P (0..4) between the anchor of
 //          section i and i+1 — the cube glides while the panels slide.
-// Mobile:  each section owns a slot (.rubik-anchor). The cube is glued to its
-//          slot (moves 1:1 with the finger, no easing lag). Once its slot has
-//          climbed high, the cube eases off and drifts down to meet the next
-//          slot — a pure function of the scroll position, so it never lurches
-//          and never leaves the screen.
+// Phones:  paged() — one swipe = one stop; the cube rests at a placement per
+//          stop and flies between them (see paged()). mobile() is the free-
+//          scroll fallback (reduced motion, mouse-driven narrow windows).
 
 export const IDS = ['home', 'about', 'work', 'why', 'contact'];
 
@@ -23,6 +21,33 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 /** How far a section runs past one screen; slivers under 6% vh don't count. Shared with paging. */
 export const tallOver = (h, vh) => (h - vh > vh * 0.06 ? h - vh : 0);
 const lerp = (a, b, t) => a + (b - a) * t;
+
+/**
+ * Resting scroll positions for one-swipe paging: every section's top, plus
+ * extra stops (≤ 80% vh apart) inside sections taller than the screen.
+ * Returns [{ y, j, first }] sorted, clamped to the scrollable range.
+ */
+export function pageStops(sections, vh) {
+  const max = Math.max(0, document.documentElement.scrollHeight - vh);
+  const sy = window.scrollY;
+  const list = [];
+  sections.forEach((el, j) => {
+    const top = el.getBoundingClientRect().top + sy;
+    list.push({ y: top, j, first: true });
+    const over = tallOver(el.offsetHeight, vh);
+    if (over > 0) {
+      const n = Math.ceil(over / (vh * 0.8));
+      for (let i = 1; i <= n; i++) list.push({ y: top + (over * i) / n, j, first: false });
+    }
+  });
+  const out = [];
+  for (const s of list) {
+    s.y = Math.round(Math.min(max, Math.max(0, s.y)));
+    const prev = out[out.length - 1];
+    if (!prev || s.y - prev.y > 8) out.push(s);
+  }
+  return out;
+}
 const smooth = (t) => t * t * (3 - 2 * t);
 const smoothstep = (a, b, v) => smooth(clamp((v - a) / (b - a), 0, 1));
 
@@ -56,7 +81,7 @@ export function createFlight() {
     out.mode = f < 0.5 ? a.mode : b.mode;
   }
 
-  const out = { x: 0, y: 0, size: 0, rx: 0, ry: 0, rz: 0, mode: 'alternating', P: 0, active: 0, docked: false, exact: false };
+  const out = { x: 0, y: 0, size: 0, rx: 0, ry: 0, rz: 0, mode: 'alternating', swoop: 0, bank: 0, P: 0, active: 0, docked: false, exact: false };
 
   function desktop(P) {
     const n = IDS.length;
@@ -68,8 +93,10 @@ export function createFlight() {
     if (!A || !B) return out;
     out.x = lerp(A.x, B.x, t);
     out.y = lerp(A.y, B.y, t) + Math.sin(Math.PI * f) * ARC[i] * window.innerHeight;
-    out.size = lerp(A.size, B.size, t);
+    const swoop = Math.sin(Math.PI * f);
+    out.size = lerp(A.size, B.size, t) * (1 - 0.16 * swoop);
     blendCfg(i, f, out);
+    out.swoop = swoop; out.bank = (i % 2 ? -1 : 1) * 0.3 * swoop;
     out.P = P; out.active = Math.round(P); out.docked = false; out.exact = false;
     return out;
   }
@@ -113,56 +140,88 @@ export function createFlight() {
     out.y = lerp(A.y, B.y, t);
     out.size = lerp(A.size, B.size, t) * (1 - 0.24 * swoop);
     blendCfg(i, f, out);
+    out.swoop = swoop; out.bank = 0;
     out.exact = true;
     out.docked = false;
     out.P = P; out.active = Math.round(P);
     return out;
   }
 
-  // Paged phones (one swipe = one stop): inside a section the cube rides its
-  // slot; between the section's last stop and the next section's top it
-  // glides from where the slot RESTED to where the next slot WILL rest. Both
-  // ends are on screen and the page is still at both ends, so it lands dead
-  // on its slot at every stop.
+  // Paged phones (one swipe = one stop). Every stop has a REST placement:
+  //  • a section's first stop: the cube sits on the section's slot;
+  //  • further stops inside a tall section: the cube moves to the biggest
+  //    empty band between the copy (shrunk to fit), or — when there is no
+  //    room — parks small in the header bar between the logo and the menu;
+  //  • WORK stays glued to its slot (the card ring is built around it).
+  // Between two stops the cube travels from one rest to the next as a pure
+  // function of the scroll: across sections on a banked, receding arc (the
+  // tiles burst apart on the way), within a section straight to its next rest.
+  const AVOID = {
+    about: '#about .about-tag, #about .about-statement, #about .about-desc, #about .about-cta',
+    why: '#why .why-title, #why .why-top, #why .why-bottom',
+    contact: '#contact .contact-tabs, #contact .contact-panel.is-active, #contact .mobile-foot',
+  };
+  const avoidEls = {};
+  const header = { brand: null, menu: null };
+  function restOf(stop, sy, vw, vh) {
+    const j = stop.j, id = IDS[j];
+    const shift = sy - stop.y; // add to a rect's current top → its top at that stop
+    const r = anchors[j].getBoundingClientRect();
+    const slot = { x: r.left + r.width / 2, y: r.top + r.height / 2 + shift, size: Math.min(r.width, r.height) };
+    if (stop.first || id === 'work' || !AVOID[id]) return slot;
+    const hb = header.menu ? header.menu.getBoundingClientRect() : null;
+    const top = (hb ? hb.bottom : 64) + 8, bottom = vh - 8;
+    if (!avoidEls[id]) avoidEls[id] = [...document.querySelectorAll(AVOID[id])];
+    const iv = [];
+    for (const el of avoidEls[id]) {
+      const b = el.getBoundingClientRect();
+      if (b.height < 1) continue;
+      const t = b.top + shift, btm = b.bottom + shift;
+      if (btm > top && t < bottom) iv.push([t, btm]);
+    }
+    iv.sort((a, b) => a[0] - b[0]);
+    let cur = top, best = { h: 0, y: 0 };
+    for (const [t, btm] of iv) { if (t - cur > best.h) best = { h: t - cur, y: (cur + t) / 2 }; cur = Math.max(cur, btm); }
+    if (bottom - cur > best.h) best = { h: bottom - cur, y: (cur + bottom) / 2 };
+    const size = Math.min(slot.size, best.h - 22);
+    if (size >= 76) return { x: slot.x, y: best.y, size };
+    // no room: a mini cube parked in the header bar
+    const bb = header.brand?.getBoundingClientRect();
+    const x = bb && hb ? (bb.right + hb.left) / 2 : vw * 0.62;
+    const y = hb ? hb.top + hb.height / 2 : 36;
+    return { x, y, size: Math.min(46, hb ? hb.height - 6 : 46) };
+  }
+
   function paged() {
-    const vw = window.innerWidth, vh = window.innerHeight, n = IDS.length;
-    const sec = sections.map((s) => s.getBoundingClientRect());
-    for (let k = 0; k < n; k++) {
-      const r = anchors[k].getBoundingClientRect();
-      const L = live[k];
-      L.x = r.left + r.width / 2; L.y = r.top + r.height / 2; L.size = Math.min(r.width, r.height);
-    }
-    // Inside a tall section the cube moves at half the page's speed (so it
-    // stays whole on screen), except in WORK where the card ring is built
-    // around its slot and it must stay glued.
-    const follow = (j) => (IDS[j] === 'work' ? 1 : 0.5);
-    const keep = (j, y, size) => (follow(j) < 1 ? clamp(y, size * 0.5 + 12, vh - size * 0.5 - 12) : y);
-    let P = 0, g = -1, gf = 0, gd = 0;
-    for (let k = 1; k < n; k++) {
-      const over = tallOver(sec[k - 1].height, vh);
-      const d = -sec[k - 1].top - over; // scrolled past section k-1's last stop
-      const f = clamp(d / Math.max(sec[k].top - sec[k - 1].top - over, 1), 0, 1);
-      P += f;
-      if (f > 0 && f < 1) { g = k; gf = f; gd = d; }
-    }
-    if (g < 0) {
-      const j = clamp(Math.round(P), 0, n - 1), L = live[j];
-      const inside = clamp(-sec[j].top, 0, tallOver(sec[j].height, vh));
-      out.x = L.x; out.y = keep(j, L.y + inside * (1 - follow(j)), L.size); out.size = L.size;
-      blendCfg(Math.min(j, n - 2), j === n - 1 ? 1 : 0, out);
-      out.P = j;
+    const vw = window.innerWidth, vh = window.innerHeight, sy = window.scrollY;
+    if (!header.menu) { header.menu = document.querySelector('.menu-btn'); header.brand = document.querySelector('.brand'); }
+    const list = pageStops(sections, vh);
+    let a = 0;
+    while (a < list.length - 1 && list[a + 1].y <= sy + 0.5) a++;
+    const A = list[a], B = list[Math.min(a + 1, list.length - 1)];
+    const u = B === A ? 0 : clamp((sy - A.y) / (B.y - A.y), 0, 1);
+    const RA = restOf(A, sy, vw, vh), RB = restOf(B, sy, vw, vh);
+    if (B.j !== A.j) {
+      // across sections: receding banked arc, alternating sides
+      const t = 0.5 * u + 0.5 * smooth(u);
+      const swoop = Math.sin(Math.PI * u);
+      const side = A.j % 2 ? -1 : 1;
+      out.x = lerp(RA.x, RB.x, t) + side * vw * 0.17 * swoop;
+      out.y = lerp(RA.y, RB.y, t) - vh * 0.035 * Math.sin(2 * Math.PI * u);
+      out.size = lerp(RA.size, RB.size, t) * (1 - 0.3 * swoop);
+      blendCfg(A.j, u, out);
+      out.P = A.j + u;
+      out.swoop = swoop;
+      out.bank = side * 0.42 * swoop;
     } else {
-      const A = live[g - 1], B = live[g];
-      const t = 0.5 * gf + 0.5 * smooth(gf);
-      const swoop = Math.sin(Math.PI * gf);
-      out.x = lerp(A.x, B.x, t) + swoop * vw * 0.14 * ((g - 1) % 2 ? -1 : 1);
-      const overA = tallOver(sec[g - 1].height, vh);
-      const yA = keep(g - 1, A.y + gd + overA * (1 - follow(g - 1)), A.size); // where it rested
-      const yB = keep(g, B.y - sec[g].top, B.size); // where it will rest
-      out.y = lerp(yA, yB, t);
-      out.size = lerp(A.size, B.size, t) * (1 - 0.24 * swoop);
-      blendCfg(g - 1, gf, out);
-        out.P = g - 1 + gf;
+      // within a section: straight to the next rest (linear, so a glued
+      // cube stays exactly on its slot)
+      const t = IDS[A.j] === 'work' ? u : smooth(u);
+      out.x = lerp(RA.x, RB.x, t); out.y = lerp(RA.y, RB.y, t); out.size = lerp(RA.size, RB.size, t);
+      blendCfg(Math.min(A.j, IDS.length - 2), A.j === IDS.length - 1 ? 1 : 0, out);
+      out.P = A.j;
+      out.swoop = 0.55 * Math.sin(Math.PI * u);
+      out.bank = 0;
     }
     out.exact = true; out.docked = false; out.active = Math.round(out.P);
     return out;

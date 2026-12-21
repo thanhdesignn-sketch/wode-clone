@@ -3,7 +3,6 @@ import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { ScrollToPlugin } from 'gsap/ScrollToPlugin';
 import { SplitText } from 'gsap/SplitText';
-import { CustomEase } from 'gsap/CustomEase';
 import Lenis from 'lenis';
 import { createFlight, IDS } from './flight.js';
 import { initWork } from './work.js';
@@ -11,9 +10,7 @@ import { initContact } from './contact.js';
 import { createPreloader } from './preloader.js';
 import { createPaging } from './paging.js';
 
-gsap.registerPlugin(ScrollTrigger, ScrollToPlugin, SplitText, CustomEase);
-// page flips on phones: quick off the mark, long soft landing
-CustomEase.create('page', 'M0,0 C0.3,0.7 0.1,1 1,1');
+gsap.registerPlugin(ScrollTrigger, ScrollToPlugin, SplitText);
 ScrollTrigger.config({ ignoreMobileResize: true });
 
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -72,6 +69,7 @@ function goTo(idx, immediate = false) {
   if (state.lenis) {
     state.lenis.scrollTo(y, { duration: dur, easing: (t) => 1 - Math.pow(1 - t, 4), immediate: dur === 0, force: true });
   } else {
+    state.paging?.stop(); // the nav tween owns the scroll now
     gsap.to(window, { scrollTo: { y, autoKill: true }, duration: dur, ease: 'power3.inOut', overwrite: true });
   }
 }
@@ -348,13 +346,14 @@ mm.add('(max-width: 1023px)', () => {
 
   if (!reduced) mobileScrub();
   // one swipe = one section (native scrolling stays under reduced motion)
-  const paging = reduced ? null : createPaging({ gsap, ids: IDS, ease: 'page' });
+  const paging = reduced ? null : createPaging({ gsap, ids: IDS });
+  state.paging = paging;
   state.paged = !!paging && coarse;
 
   flight.refresh();
   const onResize = () => flight.refresh();
   window.addEventListener('resize', onResize);
-  return () => { window.removeEventListener('resize', onResize); paging?.destroy(); state.paged = false; };
+  return () => { window.removeEventListener('resize', onResize); paging?.destroy(); state.paging = null; state.paged = false; };
 });
 
 function mobileScrub() {
@@ -377,6 +376,12 @@ function mobileScrub() {
 /* ------------------------------------------------------------------------ */
 let whyBox = { w: 0, h: 0 };
 const damp = (a, b, l, dt) => a + (b - a) * (1 - Math.exp(-l * dt));
+const smooth01 = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
+
+const rubikLayer = $('.rubik-layer');
+const headerEl = $('.site-header');
+const headerBox = { h: headerEl.offsetHeight };
+new ResizeObserver(() => { headerBox.h = headerEl.offsetHeight; }).observe(headerEl);
 
 gsap.ticker.add((time, deltaMs) => {
   const dt = deltaMs / 1000;
@@ -400,12 +405,27 @@ gsap.ticker.add((time, deltaMs) => {
   state.flightOut = out;
   const scrolled = !state.desktop && window.scrollY > 24;
   if (scrolled !== state.scrolled) { state.scrolled = scrolled; document.body.classList.toggle('is-scrolled', scrolled); }
+  // on phones the header bar (z60) would wash out a cube that rises into it
+  // (the docked mini cube, or a flight passing the top): lift the canvas above
+  // it while they overlap. The switch happens at the bar's transparent fringe.
+  if (!state.desktop) {
+    const top = out.y - out.size * 0.5, edge = headerBox.h + 28;
+    const over = state.layerOver ? top < edge + 10 : top < edge;
+    if (over !== state.layerOver) { state.layerOver = over; rubikLayer.classList.toggle('is-over', over); }
+  } else if (state.layerOver) { state.layerOver = false; rubikLayer.classList.remove('is-over'); }
   setActive(out.active);
 
   const rb = state.rubik;
   if (rb) {
     rb.setTarget(out);
-    rb.fx.scrollSpin = damp(rb.fx.scrollSpin, out.P * Math.PI * 0.5, 6, dt);
+    // a precise quarter turn per section, alternating the axis (Y, X, Y, X)
+    // like a mechanism indexing, plus a bank into the curve of the flight
+    const seg = Math.min(Math.floor(out.P), IDS.length - 2), sf = smooth01(out.P - seg);
+    const spinY = (Math.ceil(seg / 2) + (seg % 2 ? 0 : sf)) * Math.PI * 0.5;
+    const spinX = (Math.floor(seg / 2) + (seg % 2 ? sf : 0)) * Math.PI * 0.5;
+    rb.fx.scrollSpin = damp(rb.fx.scrollSpin, spinY, 6, dt);
+    rb.fx.scrollSpinX = damp(rb.fx.scrollSpinX, spinX, 6, dt);
+    rb.fx.bank = reduced ? 0 : out.bank || 0;
     const tilt = state.tilt;
     rb.fx.tiltX = damp(rb.fx.tiltX, tilt ? tilt.x : 0, 3, dt);
     rb.fx.tiltY = damp(rb.fx.tiltY, tilt ? tilt.y : 0, 3, dt);
@@ -454,7 +474,10 @@ async function bootRubik() {
 function revealRubik() {
   const rb = state.rubik;
   if (!rb) return;
-  gsap.fromTo(rb.fx, { intro: 0 }, { intro: 1, duration: reduced ? 0.01 : 1.6, ease: 'elastic.out(1, 0.6)' });
+  // the preloader's face lands opened up: the cube appears the same way, then
+  // its pieces snap together with a little spring
+  gsap.fromTo(rb.fx, { intro: reduced ? 0 : 0.6 }, { intro: 1, duration: reduced ? 0.01 : 1.4, ease: 'elastic.out(1, 0.6)' });
+  if (!reduced) gsap.fromTo(rb.fx, { open: 1.1 }, { open: 0, duration: 0.8, ease: 'power2.in', delay: 0.12 });
   if (!reduced) { rb.fx.scrollSpin = -Math.PI * 0.75; }
 }
 
@@ -476,7 +499,7 @@ function enter() {
   requestAnimationFrame(() => requestAnimationFrame(() => {
     loader.exit({
       target: flight.anchors[Math.max(0, hashIdx)],
-      onStart: () => gsap.delayedCall(reduced ? 0 : 0.3, startIntro),
+      onStart: () => gsap.delayedCall(reduced ? 0 : 0.7, startIntro), // the hero copy rises as the tiles gather
       onLand: () => booted.then(revealRubik),
       onDone: () => { state.lenis?.start(); ScrollTrigger.refresh(); },
     });
