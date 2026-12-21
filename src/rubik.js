@@ -6,7 +6,7 @@
 import {
   WebGLRenderer, Scene, PerspectiveCamera, Group, Mesh, Color, PlaneGeometry,
   MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, DirectionalLight,
-  HemisphereLight, PMREMGenerator, BufferAttribute, Vector3, Matrix4,
+  HemisphereLight, PMREMGenerator, BufferAttribute, Vector3, Matrix3, Matrix4, Quaternion,
   SRGBColorSpace, NeutralToneMapping, DoubleSide, MathUtils,
 } from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -102,6 +102,8 @@ function patchMaterial(material, uniforms) {
         uniform vec3 uTileCol[${TILE_COUNT}];
         uniform vec3 uCenter;
         uniform float uScale;
+        uniform vec3 uOff;   // this piece's physics offset (cube units, world axes)
+        uniform mat3 uTumR;  // and its tumble about its own centre
         varying float vTile;
         varying vec3 vTileCol;
         varying vec3 vWaveP;`)
@@ -126,7 +128,8 @@ function patchMaterial(material, uniforms) {
           float push = ex + uBreath * 0.05 + 0.035 * br + 0.3 * hb;
           float grow = 1.0 + 0.06 * br + 0.12 * hb;
           vec4 mvC = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-          mvPosition.xyz = mvC.xyz + (mvPosition.xyz - mvC.xyz) * grow + (viewMatrix * vec4(nW * push * sc, 0.0)).xyz;
+          // (the camera never rotates: view axes are world axes)
+          mvPosition.xyz = mvC.xyz + uTumR * ((mvPosition.xyz - mvC.xyz) * grow) + (nW * push + uOff) * sc;
           gl_Position = projectionMatrix * mvPosition;
         }
         vWaveP = ((modelMatrix * vec4(transformed, 1.0)).xyz - uCenter) / max(uScale, 1e-4);
@@ -148,7 +151,7 @@ function patchMaterial(material, uniforms) {
         totalEmissiveRadiance += diffuseColor.rgb * wavePulse * 0.6;`)
 ;
   };
-  material.customProgramCacheKey = () => 'wode-rubik-v5';
+  material.customProgramCacheKey = () => 'wode-rubik-v6';
 }
 
 const easeInOutSine = (t) => -(Math.cos(Math.PI * t) - 1) / 2;
@@ -207,6 +210,7 @@ export function createRubik(canvas, opts = {}) {
     uFront: { value: -10 }, uAmp: { value: reduced ? 0 : 0.2 },
     uCenter: { value: new Vector3() }, uScale: { value: 1 },
     uTileCol: { value: tileCol },
+    uOff: { value: new Vector3() }, uTumR: { value: new Matrix3() },
     uSpread: { value: 0 }, uTime: { value: 0 }, uBreath: { value: 0 }, uBeatT: { value: 0 }, uBeatP: { value: 1 }, uBeatA: { value: 0 },
   };
   const wave = uniforms;
@@ -232,6 +236,20 @@ export function createRubik(canvas, opts = {}) {
     mesh.position.set(x, y, z);
     core.add(mesh);
     pieces.push(mesh);
+    // physics body: offset + velocity (cube units), tumble θ + spin ω (rad)
+    const body = {
+      off: new Vector3(), vel: new Vector3(), th: new Vector3(), om: new Vector3(),
+      amt: 0.55 + Math.random() * 0.45, axis: new Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(),
+      rank: Math.abs(x) + Math.abs(y) + Math.abs(z), // corners 3, edges 2, centres 1
+      R: new Matrix3(),
+    };
+    mesh.userData.body = body;
+    // one shared material: hand this piece's offset + tumble to the shader
+    mesh.onBeforeRender = () => {
+      uniforms.uOff.value.copy(body.off);
+      uniforms.uTumR.value.copy(body.R);
+      material.uniformsNeedUpdate = true;
+    };
   }
   base.dispose();
 
@@ -339,6 +357,64 @@ export function createRubik(canvas, opts = {}) {
     }
   }
 
+  // ---- Piece physics -------------------------------------------------------
+  // While the cube travels between sections its pieces come loose: each one
+  // has inertia (it lags when the cube speeds up, flies on when it brakes), a
+  // little gravity, air drag, an outward drift and its own tumble. Swipe hard
+  // and they fly further. On arrival a spring pulls them home, corners first,
+  // then edges, then centres, with a small overshoot as each one clicks in.
+  const _home = new Vector3(), _f = new Vector3(), _q = new Quaternion(), _m4 = new Matrix4();
+  const prevPos = new Vector3(), prevVel = new Vector3(), cubeAcc = new Vector3();
+  let calm = 10, physFirst = true, lastWant = 0;
+  const MAXOFF = 1.0; // cube units ≈ one piece width
+  function stepPieces(dt, wx, wy, s, want) {
+    if (reduced || s < 1e-4) return;
+    if (physFirst || dt <= 0) { prevPos.set(wx, wy, 0); prevVel.set(0, 0, 0); physFirst = false; if (dt <= 0) return; }
+    // the cube's own velocity / acceleration, in cube units
+    const vx = (wx - prevPos.x) / dt / s, vy = (wy - prevPos.y) / dt / s;
+    prevPos.set(wx, wy, 0);
+    const ax = (vx - prevVel.x) / dt, ay = (vy - prevVel.y) / dt;
+    prevVel.set(vx, vy, 0);
+    cubeAcc.x = damp(cubeAcc.x, Math.max(-60, Math.min(60, ax)), 18, dt);
+    cubeAcc.y = damp(cubeAcc.y, Math.max(-60, Math.min(60, ay)), 18, dt);
+    const speed = Math.min(1, Math.hypot(vx, vy) / 6);
+    const loose = want;
+    const rise = Math.max(0, want - lastWant) / dt; lastWant = want; // take-off: kick them loose
+    calm = loose > 0.12 ? 0 : calm + dt;
+    root.updateMatrixWorld();
+    const h = Math.min(dt, 1 / 30);
+    for (const p of pieces) {
+      const b = p.userData.body;
+      p.getWorldPosition(_home);
+      _home.x -= wx; _home.y -= wy; _home.normalize();
+      // loose: weak spring toward an opened-up spot; home: staggered stiff spring
+      const homing = calm > (3 - b.rank) * 0.07;
+      const k = homing ? 95 : 38, c = 2 * (homing ? 0.52 : 0.5) * Math.sqrt(k);
+      const open = homing ? 0 : loose * b.amt * (0.5 + 0.35 * speed);
+      _f.copy(_home).multiplyScalar(open).sub(b.off).multiplyScalar(k);
+      _f.addScaledVector(b.vel, -c);
+      if (!homing) {
+        _f.x -= cubeAcc.x * 0.05 * b.amt; _f.y -= cubeAcc.y * 0.05 * b.amt; // inertia
+        _f.y -= 2.2 * loose;                                         // gravity
+        _f.addScaledVector(_home, 9 * speed * loose * b.amt);       // swiped hard: flung out
+        b.vel.addScaledVector(_home, Math.min(rise, 8) * 0.35 * b.amt * h);
+      }
+      b.vel.addScaledVector(_f, h);
+      b.off.addScaledVector(b.vel, h);
+      const L = b.off.length();
+      if (L > MAXOFF) { b.off.multiplyScalar(MAXOFF / L); b.vel.multiplyScalar(0.6); }
+      // tumble: spun up while loose, sprung square again at home
+      const kt = homing ? 120 : 22, ct = 2 * (homing ? 0.55 : 0.6) * Math.sqrt(kt);
+      _f.copy(b.th).multiplyScalar(-kt).addScaledVector(b.om, -ct);
+      if (!homing) _f.addScaledVector(b.axis, (9 + 14 * speed) * loose * b.amt);
+      b.om.addScaledVector(_f, h);
+      b.th.addScaledVector(b.om, h);
+      const ang = b.th.length();
+      if (ang > 1e-4) b.R.setFromMatrix4(_m4.makeRotationFromQuaternion(_q.setFromAxisAngle(_f.copy(b.th).divideScalar(ang), ang)));
+      else b.R.identity();
+    }
+  }
+
   let time = 0;
   function update(dt) {
     dt = Math.min(dt, 1 / 20);
@@ -362,7 +438,7 @@ export function createRubik(canvas, opts = {}) {
     // exploded view while travelling: quick to open, soft to close on arrival
     const want = reduced ? 0 : Math.min(1, tgt.swoop || 0);
     cur.spread = damp(cur.spread, want, want > cur.spread ? 9 : 3.6, dt);
-    uniforms.uSpread.value = (cur.spread + (reduced ? 0 : fx.open)) * 0.34; // fx.open: the hand-over from the preloader
+    uniforms.uSpread.value = (reduced ? 0 : fx.open) * 0.34; // fx.open: preloader hand-over / tap burst
     uniforms.uTime.value = time;
     uniforms.uBreath.value = reduced ? 0 : fx.breath;
     // fx.beat = { t, period, amp }: the preloader drives the heartbeat
@@ -383,6 +459,7 @@ export function createRubik(canvas, opts = {}) {
     wave.uScale.value = s;
     root.rotation.set(cur.rx + fx.tiltX + fx.scrollSpinX, cur.ry + fx.tiltY + fx.scrollSpin, cur.rz + fx.bank);
     root.visible = s > 0.002;
+    stepPieces(dt, wx, wy, s, want);
 
     // idle motion
     const mode = tgt.mode;

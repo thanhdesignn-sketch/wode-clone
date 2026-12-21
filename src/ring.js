@@ -142,7 +142,8 @@ export function createRing({ stage, anchor, mobile = false, reduced = false, onS
     mesh.matrixAutoUpdate = false; // composed by hand each frame (TRS × shear)
     mesh.userData.k = k;
     tilt.add(mesh);
-    cards.push({ mesh, u, item: null, appear: 0, hover: 0, flex: 0, flexV: 0 });
+    // a/av: this card's own ring angle and speed (it trails `rot`, see update)
+    cards.push({ mesh, u, item: null, appear: 0, hover: 0, flex: 0, flexV: 0, a: 0, av: 0 });
   }
 
   function texturesFor(item) {
@@ -177,6 +178,7 @@ export function createRing({ stage, anchor, mobile = false, reduced = false, onS
   let dragging = false, lastX = 0, moved = 0, downAt = 0, sx = 0, sy = 0, axis = null;
   let idle = 0;
   let hovered = -1;
+  let grab = -1; // the card the finger holds: it leads, the others trail
   let pxR = 1; // last layout: ring radius in px (for drag scaling)
   // desktop: a front PAIR flanks the cube (slots at ±STEP/2, like the mock);
   // phone: one hero card sits dead-centre under the cube.
@@ -235,6 +237,7 @@ export function createRing({ stage, anchor, mobile = false, reduced = false, onS
       c.delay = 0.08 + away * 0.38;
     });
     rot -= STEP * 2;
+    cards.forEach((c) => { c.a -= STEP * 2; }); // (hidden jump: the trail moves with it)
     idle = 0;
   }
 
@@ -254,6 +257,7 @@ export function createRing({ stage, anchor, mobile = false, reduced = false, onS
     // a mouse always turns the ring; a finger first shows which way it goes
     axis = e.pointerType === 'mouse' ? 'x' : null;
     rotTarget = rot;
+    grab = pick(e.clientX, e.clientY);
     stage.setPointerCapture?.(e.pointerId);
   });
   stage.addEventListener('pointermove', (e) => {
@@ -314,7 +318,7 @@ export function createRing({ stage, anchor, mobile = false, reduced = false, onS
     // autoplay: one quiet step every few seconds while nobody touches it
     if (!dragging && !reduced) {
       idle += dt;
-      if (idle > 4.2) { idle = 0; rotTarget += STEP; }
+      if (idle > 4.2) { idle = 0; rotTarget += STEP; grab = -1; }
     }
     if (reduced) { rot = damp(rot, rotTarget, 30, dt); rotV = 0; }
     else if (dragging) {
@@ -352,6 +356,23 @@ export function createRing({ stage, anchor, mobile = false, reduced = false, onS
     }
     pxR = Rx;
     object.position.set(0, 0, 0);
+
+    // Drag trail: every card has its own angle on a spring to the ring's.
+    // The held card (or the front one) is stiff and sticks to the finger;
+    // the farther round the ring, the softer the spring, so the cards trail
+    // behind like beads on an elastic string, then catch up with ~5% overshoot.
+    let lead = grab;
+    if (lead < 0) { let best = -2; cards.forEach((c, k) => { const v = Math.cos(rot + (k + phase) * STEP); if (v > best) { best = v; lead = k; } }); }
+    cards.forEach((c, k) => {
+      if (reduced || !(c.appear > 0.001)) { c.a = rot; c.av = rotV; return; }
+      const d = Math.min((k - lead + N) % N, (lead - k + N) % N); // 0 … N/2
+      const w = 30 / (1 + d), z = 0.7;
+      for (let t = Math.min(dt, 0.1); t > 1e-5; t -= 1 / 120) {
+        const h = Math.min(1 / 120, t);
+        c.av += (w * w * (rot - c.a) - 2 * z * w * c.av) * h;
+        c.a += c.av * h;
+      }
+    });
     tilt.rotation.set(0, 0, 0);
 
     cards.forEach((c, k) => {
@@ -359,7 +380,7 @@ export function createRing({ stage, anchor, mobile = false, reduced = false, onS
       if (c.delay > 0 && tgt > c.appear) c.delay -= dt;
       else c.appear = damp(c.appear, tgt, tgt > c.appear ? 5.5 : 12, dt);
       c.hover = damp(c.hover, k === hovered ? 1 : 0, 10, dt);
-      const phi = rot + (k + phase) * STEP;
+      const phi = c.a + (k + phase) * STEP;
       const s = Math.sin(phi), co = Math.cos(phi);
       const a = smooth(Math.min(1, Math.max(0, c.appear)));
       c.mesh.visible = a > 0.01;
@@ -387,7 +408,7 @@ export function createRing({ stage, anchor, mobile = false, reduced = false, onS
       // slightly different stiffness per card keeps the wobble organic
       if (reduced) { c.flex = 0; c.flexV = 0; }
       else {
-        const want = Math.max(-1, Math.min(1, rotV * co * 0.17));
+        const want = Math.max(-1, Math.min(1, c.av * co * 0.17)); // its own speed: trailing cards flex as they catch up
         const kf = 150 + 9 * k, cf = 2 * 0.4 * Math.sqrt(kf), h = Math.min(dt, 1 / 30);
         c.flexV += (kf * (want - c.flex) - cf * c.flexV) * h;
         c.flex += c.flexV * h;
